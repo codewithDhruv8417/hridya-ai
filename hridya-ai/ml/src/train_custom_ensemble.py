@@ -47,8 +47,8 @@ def normalize_binary_target(series: pd.Series) -> pd.Series:
     """Map only unambiguous binary labels to No=0 and Yes=1."""
     cleaned = series.astype("string").str.strip().str.casefold()
     mapping = {
-        "no": 0, "no depression": 0, "false": 0, "0": 0, "0.0": 0,
-        "yes": 1, "depression": 1, "depressed": 1, "true": 1, "1": 1, "1.0": 1,
+        "no": 0, "no depression": 0,
+        "yes": 1, "depression": 1, "depressed": 1,
     }
     observed = set(cleaned.dropna().unique())
     unknown = sorted(observed - set(mapping))
