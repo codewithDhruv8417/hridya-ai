@@ -1,2 +1,65 @@
 
+# Python virtual environments
+.venv/
+venv/
+env/
 myenv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+
+# IDE and editor
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+# ML datasets - keep private/local unless explicitly approved
+ml/datasets/
+
+# Generated ML reports and prediction records
+ml/reports/
+
+# Model artifacts (keep one approved copy)
+backend/ml_models/
+ml/models/*.joblib
+
+# Python cache
+__pycache__/
+*.py[cod]
+# ML datasets
+ml/datasets/
+
+# Generated reports and prediction records
+ml/reports/
+
+# Duplicate backend model directory
+backend/ml_models/
+# ML datasets and generated reports
+ml/datasets/
+ml/reports/
+
+# Duplicate backend model
+backend/ml_models/

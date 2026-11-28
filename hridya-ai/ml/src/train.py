@@ -82,3 +82,5 @@ model_path = "ml/models/hridya_screening_model.joblib"
 joblib.dump(best_model, model_path)
 
 print(f"\n💾 Saved Best Model ({best_model.__class__.__name__}) to '{model_path}'!")
+# Add this right after: df = pd.read_csv(cleaned_path)
+print("The 19 attributes are:\n", df.columns.tolist())
