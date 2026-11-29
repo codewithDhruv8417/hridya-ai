@@ -8,7 +8,7 @@ import {
   ArrowLeftIcon,
   ShieldCheckIcon 
 } from '../Icons';
-import { api } from '../../api';
+import { api, saveToken } from '../../api';
 
 export default function AuthModal({ isOpen, onClose, initialView = 'choice', onLoginSuccess }) {
   // Views: 'choice', 'login-patient', 'login-therapist', 'register', 'forgot'
@@ -52,10 +52,16 @@ export default function AuthModal({ isOpen, onClose, initialView = 'choice', onL
     }
     // Real login from the backend - we get back id, name and role
     try {
-      const user = await api('/auth/login', 'POST', { mobile: mobileNumber, password });
+      const response = await api('/auth/login', 'POST', {
+        mobile: mobileNumber,
+        password
+      });
+
+      saveToken(response.access_token);
+
       setFeedback({ type: 'success', message: 'लॉगिन सफल रहा! Welcome back to Hridaya.' });
       setTimeout(() => {
-        onLoginSuccess(user);
+        onLoginSuccess(response.user);
         onClose();
       }, 600);
     } catch (err) {

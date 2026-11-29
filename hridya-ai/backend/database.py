@@ -1,5 +1,15 @@
+
 import os
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, create_engine, func
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
+    String,
+    create_engine,
+    func,
+)
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 try:
@@ -8,13 +18,25 @@ try:
 except ImportError:
     pass
 
+
 DATABASE_URL = os.getenv(
-    "DATABASE_URL", "sqlite:///./hridaya_proto.db"
+    "DATABASE_URL",
+    "sqlite:///./prototype.db"
 )
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True
+)
+
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False
+)
+
 Base = declarative_base()
+
 
 def get_db():
     db = SessionLocal()
@@ -23,16 +45,6 @@ def get_db():
     finally:
         db.close()
 
-class User(Base):
-    __tablename__ = "users"
-
-    user_id = Column(Integer, primary_key=True, autoincrement=True)
-    full_name = Column(String(100), nullable=False)
-    email = Column(String(150), unique=True, nullable=False)
-    password_hash = Column(String(255), nullable=False)
-    phone = Column(String(20), unique=True)
-    role = Column(String(20), nullable=False, default="user")  # user | therapist | admin
-    created_at = Column(DateTime, server_default=func.now())
 
 class Booking(Base):
     __tablename__ = "bookings"
@@ -46,12 +58,13 @@ class Booking(Base):
     status = Column(String(20), default="confirmed")
     created_at = Column(DateTime, server_default=func.now())
 
+
 class ScreeningResult(Base):
     __tablename__ = "screening_results"
 
     result_id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(Integer, nullable=True)
-    answers = Column(String(50), nullable=False)  # "2,2,2,1,2"
+    answers = Column(String(50), nullable=False)
     total_score = Column(Integer, nullable=False)
     wellness_score = Column(Integer, nullable=False)
     risk_level = Column(String(20), nullable=False)

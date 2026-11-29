@@ -1,4 +1,5 @@
-import { useState } from 'react';
+
+import { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import LandingPage from './components/LandingPage';
 import AssistantChat from './components/Avatar/AssistantChat';
@@ -6,16 +7,33 @@ import ScreeningFlow from './components/Screening/ScreeningFlow';
 import TherapistDirectory from './components/Therapists/TherapistDirectory';
 import AuthModal from './components/Auth/AuthModal';
 import Footer from './components/Footer';
+import { api, clearToken, getToken } from './api';
 import './App.css';
 
 export default function App() {
-  // Navigation active view: 'home' | 'assistant' | 'screening' | 'therapists'
   const [activeView, setActiveView] = useState('home');
 
   // Authentication state
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authInitialView, setAuthInitialView] = useState('choice');
   const [currentUser, setCurrentUser] = useState(null);
+
+  // Restore login session after page refresh
+  useEffect(() => {
+    const restoreSession = async () => {
+      if (!getToken()) return;
+
+      try {
+        const user = await api('/auth/me');
+        setCurrentUser(user);
+      } catch (error) {
+        clearToken();
+        setCurrentUser(null);
+      }
+    };
+
+    restoreSession();
+  }, []);
 
   const handleOpenAuth = (view = 'choice') => {
     setAuthInitialView(view);
@@ -31,6 +49,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    clearToken();
     setCurrentUser(null);
   };
 
@@ -41,12 +60,10 @@ export default function App() {
 
   return (
     <div className="hridaya-root-app">
-      {/* Accessibility Skip Link */}
       <a href="#primary-view-container" className="skip-link">
         Skip to main content
       </a>
 
-      {/* Top Navbar */}
       <Navbar
         activeView={activeView}
         setActiveView={navigateToView}
@@ -55,7 +72,6 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* Primary View Container */}
       <main id="primary-view-container" className="view-content-wrapper">
         {activeView === 'home' && (
           <LandingPage
@@ -88,10 +104,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
       <Footer onNavigate={navigateToView} />
 
-      {/* Authentication Modal (Patient & Therapist) */}
       <AuthModal
         isOpen={isAuthOpen}
         onClose={handleCloseAuth}

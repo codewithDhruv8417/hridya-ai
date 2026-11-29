@@ -79,3 +79,7 @@ class MLScreeningOut(BaseModel):
     prediction: int
     risk_probability: float
     severity: str
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    user: UserOut
