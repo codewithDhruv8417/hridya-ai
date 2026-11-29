@@ -1,4 +1,3 @@
-
 # Python virtual environments
 .venv/
 venv/
@@ -36,30 +35,14 @@ Thumbs.db
 
 # Node
 node_modules/
-# ML datasets - keep private/local unless explicitly approved
-ml/datasets/
+frontend/dist/
 
-# Generated ML reports and prediction records
-ml/reports/
-
-# Model artifacts (keep one approved copy)
-backend/ml_models/
-ml/models/*.joblib
-
-# Python cache
-__pycache__/
-*.py[cod]
 # ML datasets
 ml/datasets/
 
-# Generated reports and prediction records
+# Generated ML reports
 ml/reports/
 
-# Duplicate backend model directory
+# Model artifacts
 backend/ml_models/
-# ML datasets and generated reports
-ml/datasets/
-ml/reports/
-
-# Duplicate backend model
-backend/ml_models/
+ml/models/*.joblib
