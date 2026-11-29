@@ -3,13 +3,19 @@ import ScreeningResult from './ScreeningResult';
 import { ArrowLeftIcon, ShieldCheckIcon } from '../Icons';
 import { api } from '../../api';
 
-export default function ScreeningFlow({ onNavigateToAssistant, onNavigateToTherapists }) {
+export default function ScreeningFlow({
+  onNavigateToAssistant,
+  onNavigateToTherapists,
+  onOpenAuth
+}) {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [isCompleted, setIsCompleted] = useState(false);
   const [result, setResult] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
-  // 5 standardized, sensitive screening questions (PHQ-9 & GAD-7 grounded)
+  // Five screening questions. This is a self-awareness tool, not a diagnosis.
   const questions = [
     {
       id: 1,
@@ -76,31 +82,48 @@ export default function ScreeningFlow({ onNavigateToAssistant, onNavigateToThera
   const currentQ = questions[currentQuestionIndex];
   const selectedAnswer = answers[currentQ.id];
 
-  const handleSelectOption = (score) => {
+  const handleSelectOption = async (score) => {
+    if (isSubmitting) return;
+
     const updated = { ...answers, [currentQ.id]: score };
     setAnswers(updated);
+    setSubmitError('');
 
     if (currentQuestionIndex < questions.length - 1) {
-      setTimeout(() => {
-        setCurrentQuestionIndex(prev => prev + 1);
-      }, 250);
-    } else {
-      // Sending the answers to the backend, it calculates the score
-      api('/api/screening/submit', 'POST', { answers: Object.values(updated) })
-        .then((res) => setResult(res))
-        .catch(() => {
-          const total = Object.values(updated).reduce((a, b) => a + b, 0);
-          setResult({ total_score: total, wellness_score: Math.max(10, Math.round((1 - total / 15) * 100)) });
-        });
-      setTimeout(() => {
-        setIsCompleted(true);
-      }, 350);
+      setCurrentQuestionIndex((prev) => prev + 1);
+      return;
+    }
+
+    // Only show a result after the protected backend endpoint succeeds.
+    setIsSubmitting(true);
+    try {
+      const response = await api('/api/screening/submit', 'POST', {
+        answers: questions.map((question) => updated[question.id])
+      });
+      setResult(response);
+      setIsCompleted(true);
+    } catch (error) {
+      const message = error?.message || 'Unable to submit your screening. Please try again.';
+      setSubmitError(message);
+
+      // If the session expired or the user is logged out, open the login flow.
+      const normalizedMessage = message.toLowerCase();
+      if (
+        normalizedMessage.includes('not authenticated') ||
+        normalizedMessage.includes('unauthorized') ||
+        normalizedMessage.includes('token')
+      ) {
+        onOpenAuth?.('login-patient');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handlePrev = () => {
-    if (currentQuestionIndex > 0) {
-      setCurrentQuestionIndex(prev => prev - 1);
+    if (currentQuestionIndex > 0 && !isSubmitting) {
+      setSubmitError('');
+      setCurrentQuestionIndex((prev) => prev - 1);
     }
   };
 
@@ -109,14 +132,15 @@ export default function ScreeningFlow({ onNavigateToAssistant, onNavigateToThera
     setCurrentQuestionIndex(0);
     setIsCompleted(false);
     setResult(null);
+    setSubmitError('');
+    setIsSubmitting(false);
   };
 
-  // If completed, show Result view
   if (isCompleted && result) {
     return (
       <ScreeningResult
         totalScore={result.total_score}
-        maxScore={questions.length * 3}
+        maxScore={result.max_score ?? questions.length * 3}
         onRestart={handleRestart}
         onNavigateToAssistant={onNavigateToAssistant}
         onNavigateToTherapists={onNavigateToTherapists}
@@ -130,15 +154,14 @@ export default function ScreeningFlow({ onNavigateToAssistant, onNavigateToThera
     <section className="screening-section" aria-labelledby="screening-title">
       <div className="screening-container">
         <div className="screening-card">
-          {/* Top Progress & Category */}
           <div className="screening-progress-bar-wrap">
             <div className="screening-progress-info">
               <span className="step-tag">Question {currentQuestionIndex + 1} of {questions.length}</span>
               <span className="cat-tag">{currentQ.category}</span>
             </div>
             <div className="progress-track-olive">
-              <div 
-                className="progress-fill-olive" 
+              <div
+                className="progress-fill-olive"
                 style={{ width: `${progressPercent}%` }}
                 role="progressbar"
                 aria-valuenow={progressPercent}
@@ -148,43 +171,53 @@ export default function ScreeningFlow({ onNavigateToAssistant, onNavigateToThera
             </div>
           </div>
 
-          {/* Question Prompt */}
           <div className="question-prompt-box">
             <h2 id="screening-title" className="question-heading">{currentQ.promptEn}</h2>
             <p className="question-hindi-sub">{currentQ.promptHi}</p>
           </div>
 
-          {/* Answer Options */}
           <div className="screening-options-grid" role="radiogroup" aria-label="Question options">
-            {currentQ.options.map((opt, i) => {
-              const isSelected = selectedAnswer === opt.score;
+            {currentQ.options.map((option, index) => {
+              const isSelected = selectedAnswer === option.score;
               return (
                 <button
-                  key={i}
+                  key={index}
                   type="button"
                   role="radio"
                   aria-checked={isSelected}
+                  aria-disabled={isSubmitting}
+                  disabled={isSubmitting}
                   className={`screening-opt-btn ${isSelected ? 'selected' : ''}`}
-                  onClick={() => handleSelectOption(opt.score)}
+                  onClick={() => handleSelectOption(option.score)}
                 >
                   <div className="radio-circle">
                     {isSelected && <span className="radio-inner-dot" />}
                   </div>
                   <div className="opt-text-col">
-                    <span className="opt-en">{opt.labelEn}</span>
-                    <span className="opt-hi">{opt.labelHi}</span>
+                    <span className="opt-en">{option.labelEn}</span>
+                    <span className="opt-hi">{option.labelHi}</span>
                   </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Bottom Controls */}
+          {isSubmitting && (
+            <p role="status" aria-live="polite">Submitting your screening...</p>
+          )}
+
+          {submitError && (
+            <div role="alert" className="screening-submit-error">
+              <p>{submitError}</p>
+              <p>Please sign in if needed, then select your last answer again to retry.</p>
+            </div>
+          )}
+
           <div className="screening-card-footer">
             <button
               type="button"
               className="btn-screen-prev"
-              disabled={currentQuestionIndex === 0}
+              disabled={currentQuestionIndex === 0 || isSubmitting}
               onClick={handlePrev}
             >
               <ArrowLeftIcon size={16} />
@@ -197,11 +230,10 @@ export default function ScreeningFlow({ onNavigateToAssistant, onNavigateToThera
             </span>
           </div>
 
-          {/* Ethical Clinical Notice */}
           <div className="screening-clinical-notice">
             <p className="notice-text">
-              <strong>Assessment Transparency:</strong> This tool evaluates emotional and somatic stress patterns 
-              aligned with standard psychometric indicators. It provides decision-support and self-awareness, 
+              <strong>Assessment Transparency:</strong> This tool evaluates emotional and somatic stress patterns
+              aligned with standard psychometric indicators. It provides decision-support and self-awareness,
               not a medical diagnosis or psychiatric prescription.
             </p>
           </div>

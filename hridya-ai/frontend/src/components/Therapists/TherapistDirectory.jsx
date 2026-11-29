@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   CheckIcon, 
   StarIcon, 
@@ -14,6 +14,31 @@ export default function TherapistDirectory({ currentUser, onOpenAuth }) {
   const [selectedSlot, setSelectedSlot] = useState('Today, 4:00 PM');
   const [consentIntake, setConsentIntake] = useState(true);
   const [bookingConfirmed, setBookingConfirmed] = useState(false);
+  const [myBookings, setMyBookings] = useState([]);
+  const [isLoadingBookings, setIsLoadingBookings] = useState(false);
+  const [bookingHistoryError, setBookingHistoryError] = useState('');
+
+  const loadMyBookings = async () => {
+    if (!currentUser) {
+      setMyBookings([]);
+      return;
+    }
+
+    setIsLoadingBookings(true);
+    setBookingHistoryError('');
+    try {
+      const data = await api('/api/bookings');
+      setMyBookings(Array.isArray(data) ? data : []);
+    } catch (error) {
+      setBookingHistoryError(error.message || 'Unable to load booking history.');
+    } finally {
+      setIsLoadingBookings(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMyBookings();
+  }, [currentUser]);
 
   const therapists = [
     {
@@ -82,12 +107,11 @@ export default function TherapistDirectory({ currentUser, onOpenAuth }) {
     try {
       // Booking is saved in the backend, then we show the confirmation
       await api('/api/bookings', 'POST', {
-        user_id: currentUser.id,
         therapist_id: bookingTherapist.id,
-        therapist_name: bookingTherapist.name,
         slot: selectedSlot,
         share_screening: consentIntake
       });
+      await loadMyBookings();
       setBookingConfirmed(true);
       setTimeout(() => {
         setBookingConfirmed(false);
@@ -112,6 +136,33 @@ export default function TherapistDirectory({ currentUser, onOpenAuth }) {
             young adult challenges, academic burnout, and emotional well-being.
           </p>
         </div>
+
+        {/* Logged-in user's saved booking history */}
+        {currentUser && (
+          <div className="my-bookings-section" aria-labelledby="my-bookings-heading">
+            <h3 id="my-bookings-heading">My Appointments</h3>
+            {isLoadingBookings && <p role="status">Loading your appointments...</p>}
+            {bookingHistoryError && <p role="alert">{bookingHistoryError}</p>}
+            {!isLoadingBookings && !bookingHistoryError && myBookings.length === 0 && (
+              <p>You do not have any appointments yet.</p>
+            )}
+            {myBookings.length > 0 && (
+              <div className="my-bookings-list">
+                {myBookings.map((booking) => (
+                  <article className="my-booking-item" key={booking.id}>
+                    <h4>{booking.therapist_name}</h4>
+                    <p>Appointment: {booking.slot}</p>
+                    <p>Status: {booking.status || 'confirmed'}</p>
+                    <p>Screening summary shared: {booking.share_screening ? 'Yes' : 'No'}</p>
+                  </article>
+                ))}
+              </div>
+            )}
+            <button type="button" onClick={loadMyBookings} disabled={isLoadingBookings}>
+              Refresh appointments
+            </button>
+          </div>
+        )}
 
         {/* Filter Tabs */}
         <div className="therapist-filter-tabs" role="tablist" aria-label="Therapist specialization filters">

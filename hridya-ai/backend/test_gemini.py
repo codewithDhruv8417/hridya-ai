@@ -1,39 +1,34 @@
-﻿
-import os
-from pathlib import Path
-
+﻿import os
 import requests
+from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env from the backend folder
-env_path = Path(__file__).resolve().parent / ".env"
-load_dotenv(dotenv_path=env_path, override=True)
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 api_key = os.getenv("GEMINI_API_KEY")
 
-if not api_key:
-    print("ERROR: API key not found.")
-    print("Env file:", env_path)
-    print("File exists:", env_path.exists())
-    raise SystemExit(1)
+url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 
-print("SUCCESS: API key loaded.")
-print("Key length:", len(api_key))
+payload = {
+    "contents": [{
+        "parts": [{
+            "text": "Hello! Reply in one short sentence."
+        }]
+    }]
+}
 
 try:
-    response = requests.get(
-        "https://generativelanguage.googleapis.com/v1beta/models",
+    print("Testing Gemini Flash Lite...")
+
+    response = requests.post(
+        url,
         headers={"x-goog-api-key": api_key},
-        timeout=20
+        json=payload,
+        timeout=(15, 60)
     )
 
-    if response.ok:
-        print("SUCCESS: Gemini API is working!")
-        for model in response.json().get("models", [])[:5]:
-            print(model.get("name"))
-    else:
-        print("Gemini API error:", response.status_code)
-        print(response.text)
+    print("Status:", response.status_code)
+    print("Response:", response.text)
 
 except requests.RequestException as error:
-    print("Connection error:", error)
+    print("Connection error:", repr(error))

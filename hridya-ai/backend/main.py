@@ -1,11 +1,35 @@
-
+import os
 from pathlib import Path
+
+import requests
+import joblib
+import pandas as pd
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Depends
+from sqlalchemy.orm import Session
+from database import get_db
+from security import get_current_user
+from models import User, Appointment
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from routers.auth import router as auth_router
+
+
+# Load environment variables from backend/.env
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH)
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Depends
+from sqlalchemy.orm import Session
+from database import get_db
 from security import get_current_user
-from models import User
+from models import User, Appointment
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -125,15 +149,11 @@ def health():
     }
 
 
-# Chat API
-
-SLEEP_WORDS = ["neend", "sleep", "insomnia", "नींद"]
-EXAM_WORDS = ["exam", "pariksha", "परीक्षा", "future", "anxiety", "चिंता"]
-
+# Gemini-powered Chat API
 
 @app.post("/api/chat")
 def chat(data: ChatRequest):
-    msg = data.message.strip().lower()
+    msg = data.message.strip()
 
     if not msg:
         raise HTTPException(
@@ -141,37 +161,112 @@ def chat(data: ChatRequest):
             detail="Message cannot be empty"
         )
 
-    lang = data.language if data.language in CHAT_REPLIES else "en"
+    lang = data.language if data.language in ["hi", "en"] else "en"
+    msg_lower = msg.lower()
 
+    # Crisis messages receive an immediate support response.
+    # Gemini is not called for these messages.
     for word in CRISIS_WORDS:
-        if word in msg:
+        if word in msg_lower:
             return {
                 "reply": CHAT_REPLIES[lang]["crisis"],
                 "language": lang,
                 "crisis": True
             }
 
-    for word in SLEEP_WORDS:
-        if word in msg:
-            return {
-                "reply": CHAT_REPLIES[lang]["sleep"],
-                "language": lang,
-                "crisis": False
-            }
+    if not GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="Gemini API key is not configured."
+        )
 
-    for word in EXAM_WORDS:
-        if word in msg:
-            return {
-                "reply": CHAT_REPLIES[lang]["exam"],
-                "language": lang,
-                "crisis": False
-            }
+    language_instruction = (
+        "Reply in natural Hindi using Devanagari script."
+        if lang == "hi"
+        else "Reply in clear, natural English."
+    )
 
-    return {
-        "reply": CHAT_REPLIES[lang]["general"],
-        "language": lang,
-        "crisis": False
-    }
+    prompt = f"""
+You are Hridaya AI, a compassionate mental wellness support chatbot.
+
+Your responsibilities:
+- Listen empathetically and respond without judging.
+- Use simple, warm and supportive language.
+- Ask one relevant follow-up question when appropriate.
+- Suggest practical, safe coping strategies.
+- Never diagnose mental health conditions.
+- Never claim to replace a licensed therapist.
+- Encourage professional support when appropriate.
+- Do not invent medical facts.
+
+{language_instruction}
+
+User message:
+{msg}
+"""
+
+    try:
+        response = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+            headers={
+                "x-goog-api-key": GEMINI_API_KEY,
+                "Content-Type": "application/json"
+            },
+            json={
+                "contents": [
+                    {
+                        "parts": [
+                            {"text": prompt}
+                        ]
+                    }
+                ],
+                "generationConfig": {
+                    "temperature": 0.7,
+                    "maxOutputTokens": 500
+                }
+            },
+            timeout=(15, 120)
+        )
+
+        if not response.ok:
+            # Temporary debugging detail: Swagger will show Gemini's response.
+            raise HTTPException(
+                status_code=response.status_code,
+                detail={
+                    "gemini_status": response.status_code,
+                    "gemini_error": response.text
+                }
+            )
+
+        result = response.json()
+        reply = result["candidates"][0]["content"]["parts"][0]["text"]
+
+        return {
+            "reply": reply.strip(),
+            "language": lang,
+            "crisis": False
+        }
+
+    except requests.RequestException as error:
+        error_type = type(error).__name__
+        error_message = str(error)
+
+        print("GEMINI CONNECTION ERROR:", error_type, error_message)
+
+        # Temporary debugging detail so the exact connection issue appears in Swagger.
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error_type": error_type,
+                "error_message": error_message
+            }
+        )
+
+    except (KeyError, IndexError, TypeError):
+        raise HTTPException(
+            status_code=502,
+            detail="AI returned an unexpected response."
+        )
 
 
 # Rule-Based Screening API
@@ -356,49 +451,75 @@ def list_therapists(category: str = "all"):
         )
 
 
-# Booking API
-
-BOOKINGS: list[dict] = []
+# Booking API - persisted in the appointments table
 
 @app.post("/api/bookings")
 def create_booking(
     payload: BookingRequest,
-    current_user: User = Depends(get_current_user)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    therapist = next(
+        (t for t in THERAPISTS if t["id"] == payload.therapist_id),
+        None,
+    )
+
+    if therapist is None:
+        raise HTTPException(status_code=404, detail="Therapist not found")
+
+    booking = Appointment(
+        user_id=current_user.id,
+        therapist_id=therapist["id"],
+        therapist_name=therapist["name"],
+        slot=payload.slot,
+        share_screening=payload.share_screening,
+    )
 
     try:
-        therapist = next(
-            (
-                t for t in THERAPISTS
-                if t["id"] == payload.therapist_id
-            ),
-            None
-        )
-
-        if therapist is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Therapist not found"
-            )
-
-        booking = {
-            "id": len(BOOKINGS) + 1,
-            "therapist_id": therapist["id"],
-            "therapist_name": therapist["name"],
-            "slot": payload.slot,
-            "share_screening": payload.share_screening,
-            "status": "confirmed",
-        }
-
-        BOOKINGS.append(booking)
-
-        return booking
-
-    except HTTPException:
-        raise
-
-    except Exception as exc:
+        db.add(booking)
+        db.commit()
+        db.refresh(booking)
+    except Exception:
+        db.rollback()
         raise HTTPException(
             status_code=500,
-            detail=str(exc)
+            detail="Could not save booking. Please try again.",
         )
+
+    return {
+        "id": booking.id,
+        "user_id": booking.user_id,
+        "therapist_id": booking.therapist_id,
+        "therapist_name": booking.therapist_name,
+        "slot": booking.slot,
+        "share_screening": booking.share_screening,
+        "status": "confirmed",
+        "created_at": booking.created_at,
+    }
+
+
+@app.get("/api/bookings")
+def list_my_bookings(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    bookings = (
+        db.query(Appointment)
+        .filter(Appointment.user_id == current_user.id)
+        .order_by(Appointment.created_at.desc())
+        .all()
+    )
+
+    return [
+        {
+            "id": booking.id,
+            "user_id": booking.user_id,
+            "therapist_id": booking.therapist_id,
+            "therapist_name": booking.therapist_name,
+            "slot": booking.slot,
+            "share_screening": booking.share_screening,
+            "status": "confirmed",
+            "created_at": booking.created_at,
+        }
+        for booking in bookings
+    ]
