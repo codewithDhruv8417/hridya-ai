@@ -1,194 +1,169 @@
 -- ============================================================================
--- MENTAL HEALTH DATABASE
--- COMPLETE APPLICATION & ANALYTICAL QUERIES (queries.sql)
+-- HRIDAYA AI (हृदय) - APPLICATION & ANALYTICAL QUERIES (queries.sql)
 -- ============================================================================
 
-USE mental_health_db;
-
+USE hridaya_db;
 
 -- ============================================================================
--- 1. USER & ACCOUNT MANAGEMENT
+-- 1. AUTHENTICATION & USER MANAGEMENT
 -- ============================================================================
 
--- Q1: Retrieve all active users ordered by registration date
-SELECT 
-    user_id, 
-    full_name, 
-    email, 
-    role, 
-    preferred_language, 
-    created_at
+-- Q1: Login ke liye mobile number se active user fetch karna (POST /auth/login)
+SELECT
+    user_id,
+    full_name,
+    mobile,
+    role,
+    license_no,
+    preferred_language,
+    account_status
 FROM users
-WHERE account_status = 'active'
-ORDER BY created_at DESC;
+WHERE mobile = '9876543210'
+  AND account_status = 'active';
 
--- Q2: Count total accounts grouped by user role (user, therapist, admin)
-SELECT 
-    role, 
+-- Q2: Role ke hisaab se total registered accounts count karna (patient, therapist, admin)
+SELECT
+    role,
     COUNT(*) AS total_accounts
 FROM users
 GROUP BY role;
 
-
 -- ============================================================================
--- 2. THERAPIST DIRECTORY & SPECIALIZATIONS
--- ============================================================================
-
--- Q3: List all verified and active therapists with their qualifications and fees
-SELECT 
-    u.full_name AS therapist_name,
-    u.email,
-    u.phone,
-    tp.qualification,
-    tp.license_number,
-    tp.experience_years,
-    tp.consultation_fee,
-    tp.session_mode
-FROM therapist_profiles tp
-JOIN users u ON tp.user_id = u.user_id
-WHERE tp.verification_status = 'verified'
-  AND u.account_status = 'active'
-ORDER BY tp.experience_years DESC;
-
--- Q4: Display each verified therapist alongside their combined specializations
-SELECT 
-    u.full_name AS therapist_name,
-    tp.session_mode,
-    tp.consultation_fee,
-    GROUP_CONCAT(s.specialization_name SEPARATOR ', ') AS specializations
-FROM therapist_profiles tp
-JOIN users u ON tp.user_id = u.user_id
-JOIN therapist_specializations ts ON tp.therapist_id = ts.therapist_id
-JOIN specializations s ON ts.specialization_id = s.specialization_id
-WHERE tp.verification_status = 'verified'
-GROUP BY tp.therapist_id, u.full_name, tp.session_mode, tp.consultation_fee;
-
--- Q5: Fetch all therapists awaiting admin verification (pending status)
-SELECT 
-    tp.therapist_id,
-    u.full_name,
-    u.email,
-    tp.qualification,
-    tp.license_number,
-    tp.created_at AS applied_on
-FROM therapist_profiles tp
-JOIN users u ON tp.user_id = u.user_id
-WHERE tp.verification_status = 'pending'
-ORDER BY tp.created_at ASC;
-
-
--- ============================================================================
--- 3. QUESTIONNAIRES & ASSESSMENT SESSIONS
+-- 2. THERAPIST DIRECTORY & BOOKINGS
 -- ============================================================================
 
--- Q6: Retrieve all questions for active questionnaires in display order
-SELECT 
-    q.title AS questionnaire_title,
-    qs.display_order,
-    qs.question_text,
-    qs.question_type,
-    qs.is_required
-FROM questions qs
-JOIN questionnaires q ON qs.questionnaire_id = q.questionnaire_id
-WHERE q.is_active = 1
-ORDER BY q.questionnaire_id, qs.display_order ASC;
+-- Q3: Sabhi verified therapists ki list (rating aur review count ke hisaab se)
+SELECT
+    therapist_id,
+    name,
+    credentials,
+    role_title,
+    experience,
+    category,
+    rating,
+    review_count,
+    languages,
+    specialties,
+    formats,
+    fee,
+    student_offer,
+    next_slot
+FROM therapists
+WHERE is_verified = 1
+ORDER BY rating DESC, review_count DESC;
 
--- Q7: Summarize assessment sessions by completion status
-SELECT 
-    status, 
-    COUNT(*) AS total_sessions
-FROM assessment_sessions
-GROUP BY status;
-
-
--- ============================================================================
--- 4. ASSESSMENT RESULTS & HIGH-RISK ALERTS (MEDGEMMA AI)
--- ============================================================================
-
--- Q8: Identify high-risk users along with their AI prediction scores and explanations
-SELECT 
-    u.user_id,
-    u.full_name,
-    u.phone,
-    u.email,
-    q.title AS assessment_name,
-    ar.predicted_category,
-    ar.prediction_score,
-    ar.risk_level,
-    ar.medgemma_explanation,
-    ar.predicted_at
-FROM assessment_results ar
-JOIN assessment_sessions s ON ar.assessment_id = s.assessment_id
-JOIN users u ON s.user_id = u.user_id
-JOIN questionnaires q ON s.questionnaire_id = q.questionnaire_id
-WHERE ar.risk_level = 'high'
-ORDER BY ar.predicted_at DESC;
-
--- Q9: Fetch all questions, user answers, and scores for a specific assessment session
-SELECT 
-    s.assessment_id,
-    u.full_name AS user_name,
-    qs.display_order,
-    qs.question_text,
-    resp.answer_text,
-    resp.answer_score
-FROM assessment_responses resp
-JOIN assessment_sessions s ON resp.assessment_id = s.assessment_id
-JOIN users u ON s.user_id = u.user_id
-JOIN questions qs ON resp.question_id = qs.question_id
-WHERE s.assessment_id = 1
-ORDER BY qs.display_order ASC;
-
--- Q10: Aggregate total assessment results grouped by risk level
-SELECT 
-    risk_level, 
-    COUNT(*) AS total_cases
-FROM assessment_results
-GROUP BY risk_level
-ORDER BY total_cases DESC;
-
+-- Q4: Confirmed bookings with patient details aur intake consent status
+SELECT
+    b.booking_id,
+    COALESCE(u.full_name, 'Guest User') AS patient_name,
+    u.mobile AS patient_mobile,
+    t.name AS therapist_name,
+    t.category,
+    b.slot,
+    b.share_screening,
+    b.status,
+    b.created_at
+FROM bookings b
+JOIN therapists t ON b.therapist_id = t.therapist_id
+LEFT JOIN users u ON b.user_id = u.user_id
+WHERE b.status = 'confirmed'
+ORDER BY b.created_at DESC;
 
 -- ============================================================================
--- 5. AI MODEL PERFORMANCE TRACKING
+-- 3. QUIZ SCREENINGS & URGENT TRIAGE
 -- ============================================================================
 
--- Q11: Evaluate usage count and average prediction score per AI model version
-SELECT 
+-- Q5: Urgent / High-strain quiz screenings identify karna
+SELECT
+    s.screening_id,
+    COALESCE(u.full_name, 'Anonymous') AS user_name,
+    u.mobile,
+    s.total_score,
+    s.wellness_score,
+    s.severity,
+    s.result_state,
+    s.created_at
+FROM screenings s
+LEFT JOIN users u ON s.user_id = u.user_id
+WHERE s.result_state = 'urgent'
+ORDER BY s.created_at DESC;
+
+-- Q6: Screening results ka care pathways ke hisaab se breakdown
+SELECT
+    result_state,
+    risk_level,
+    COUNT(*) AS total_screenings,
+    ROUND(AVG(wellness_score), 1) AS avg_wellness_score
+FROM screenings
+GROUP BY result_state, risk_level
+ORDER BY total_screenings DESC;
+
+-- ============================================================================
+-- 4. XGBOOST ML SCREENINGS & MODEL TRACKING
+-- ============================================================================
+
+-- Q7: High-risk ML predictions (risk_probability >= 0.70) key stressors ke saath
+SELECT
+    m.ml_screening_id,
+    COALESCE(u.full_name, 'Anonymous') AS user_name,
+    mv.model_name,
+    mv.model_version,
+    m.age,
+    m.academic_pressure,
+    m.financial_stress,
+    m.sleep_duration,
+    m.suicidal_thoughts,
+    m.prediction,
+    m.risk_probability,
+    m.severity,
+    m.created_at
+FROM ml_screenings m
+JOIN model_versions mv ON m.model_id = mv.model_id
+LEFT JOIN users u ON m.user_id = u.user_id
+WHERE m.risk_probability >= 0.70
+ORDER BY m.risk_probability DESC;
+
+-- Q8: ML model usage aur average predicted risk probability evaluate karna
+SELECT
     mv.model_name,
     mv.model_version,
     mv.algorithm,
-    mv.accuracy AS base_accuracy,
+    mv.accuracy AS validation_accuracy,
     mv.is_active,
-    COUNT(ar.result_id) AS total_predictions_made,
-    ROUND(AVG(ar.prediction_score), 3) AS avg_prediction_score
+    COUNT(m.ml_screening_id) AS total_predictions,
+    ROUND(AVG(m.risk_probability), 4) AS avg_risk_probability
 FROM model_versions mv
-LEFT JOIN assessment_results ar ON mv.model_id = ar.model_id
+LEFT JOIN ml_screenings m ON mv.model_id = m.model_id
 GROUP BY mv.model_id, mv.model_name, mv.model_version, mv.algorithm, mv.accuracy, mv.is_active;
 
-
 -- ============================================================================
--- 6. AI CHATBOT SESSIONS & MESSAGES
+-- 5. NURSE ANANYA CHAT SESSIONS & CRISIS ALERTS
 -- ============================================================================
 
--- Q12: Calculate total chat sessions and message volume per user
-SELECT 
-    u.user_id,
-    u.full_name,
-    COUNT(DISTINCT cs.chat_session_id) AS total_chat_sessions,
-    COUNT(cm.message_id) AS total_messages
-FROM users u
-JOIN chat_sessions cs ON u.user_id = cs.user_id
-LEFT JOIN chat_messages cm ON cs.chat_session_id = cm.chat_session_id
-GROUP BY u.user_id, u.full_name
-ORDER BY total_messages DESC;
-
--- Q13: Retrieve the full chronological message history for a specific chat session
-SELECT 
-    cs.session_title,
+-- Q9: Chat session 1 ki poori chronological conversation dekhna
+SELECT
+    cs.chat_session_id,
+    cs.language,
     cm.sender,
     cm.message_text,
+    cm.is_crisis,
     cm.sent_at
 FROM chat_messages cm
 JOIN chat_sessions cs ON cm.chat_session_id = cs.chat_session_id
 WHERE cs.chat_session_id = 1
 ORDER BY cm.sent_at ASC;
+
+-- Q10: Crisis-flagged messages monitor karna
+SELECT
+    cm.message_id,
+    cs.chat_session_id,
+    COALESCE(u.full_name, 'Anonymous') AS user_name,
+    u.mobile,
+    cm.language,
+    cm.message_text,
+    cm.sent_at
+FROM chat_messages cm
+JOIN chat_sessions cs ON cm.chat_session_id = cs.chat_session_id
+LEFT JOIN users u ON cm.user_id = u.user_id
+WHERE cm.is_crisis = 1
+ORDER BY cm.sent_at DESC;

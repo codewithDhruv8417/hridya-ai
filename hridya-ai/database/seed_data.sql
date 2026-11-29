@@ -1,142 +1,212 @@
 -- ============================================================================
--- MENTAL HEALTH DATABASE
--- SAMPLE SEED DATA (seed.sql)
+-- HRIDAYA AI (हृदय) - IDEMPOTENT SAMPLE SEED DATA (TiDB / MySQL)
 -- ============================================================================
 
-USE mental_health_db;
+USE hridaya_db;
+SET NAMES utf8mb4;
 
+-- 1. Users
+INSERT INTO `users` (
+    `user_id`, `full_name`, `mobile`, `email`, `password_hash`,
+    `role`, `license_no`, `preferred_language`, `account_status`
+) VALUES
+(1, 'Aarav Sharma', '9876543210', 'aarav.sharma@example.com', '$2b$12$demo_hash_aarav', 'patient', NULL, 'hi', 'active'),
+(2, 'Priya Verma', '9876543211', 'priya.verma@example.com', '$2b$12$demo_hash_priya', 'patient', NULL, 'en', 'active'),
+(3, 'Rohan Mehta', '9876543212', NULL, '$2b$12$demo_hash_rohan', 'patient', NULL, 'hi', 'active'),
+(4, 'Dr. Ananya Sharma', '9876543213', 'ananya.sharma@hridaya.org', '$2b$12$demo_hash_ananya', 'therapist', 'RCI/PSY/2017/1042', 'hi', 'active'),
+(5, 'Dr. Vikramaditya Rao', '9876543214', 'vikram.rao@hridaya.org', '$2b$12$demo_hash_vikram', 'therapist', 'RCI/PSY/2014/0819', 'en', 'active'),
+(6, 'Meera Deshmukh', '9876543215', 'meera.deshmukh@hridaya.org', '$2b$12$demo_hash_meera', 'therapist', 'RCI/COU/2019/2231', 'mr', 'active'),
+(7, 'Hridaya Admin', '9000000000', 'admin@hridaya.org', '$2b$12$demo_hash_admin', 'admin', NULL, 'en', 'active')
+ON DUPLICATE KEY UPDATE
+    `full_name` = VALUES(`full_name`),
+    `email` = VALUES(`email`),
+    `password_hash` = VALUES(`password_hash`),
+    `role` = VALUES(`role`),
+    `license_no` = VALUES(`license_no`),
+    `preferred_language` = VALUES(`preferred_language`),
+    `account_status` = VALUES(`account_status`);
 
--- ============================================================================
--- 1. USERS
--- ============================================================================
+-- 2. Therapists
+INSERT INTO `therapists` (
+    `therapist_id`, `user_id`, `name`, `credentials`, `role_title`, `experience`,
+    `category`, `rating`, `review_count`, `languages`, `specialties`, `formats`,
+    `fee`, `student_offer`, `initials`, `next_slot`, `is_verified`
+) VALUES
+(
+    1, 4,
+    'डॉ. अनन्या शर्मा (Dr. Ananya Sharma)',
+    'Ph.D., M.Phil (NIMHANS)',
+    'Consultant Clinical Psychologist',
+    '9+ Years Clinical Practice',
+    'student', 4.9, 138,
+    '["हिन्दी (Hindi)", "English"]',
+    '["Student Exam Anxiety", "Academic Burnout", "Cognitive Behavioral Therapy (CBT)"]',
+    '["Secure Video Call", "Audio Telehealth"]',
+    750,
+    'Student Sliding-Scale Subsidy Available',
+    'AS',
+    'Available Today, 4:00 PM',
+    1
+),
+(
+    2, 5,
+    'डॉ. विक्रमादित्य राव (Dr. Vikramaditya Rao)',
+    'Psy.D., Licensed Psychotherapist',
+    'Senior Neuropsychologist',
+    '12+ Years Experience',
+    'mood', 5.0, 220,
+    '["English", "हिन्दी (Hindi)", "ಕನ್ನಡ (Kannada)"]',
+    '["Depressive Episodes", "Mindfulness (MBSR)", "Sleep & Somatic Health"]',
+    '["Secure Video Call", "Confidential Chat"]',
+    900,
+    'Campus Health Plan Accepted',
+    'VR',
+    'Available Tomorrow, 11:30 AM',
+    1
+),
+(
+    3, 6,
+    'मीरा देशमुख (Meera Deshmukh, LMFT)',
+    'M.Sc. Counseling Psychology, RCI Registered',
+    'Counseling Psychologist & Family Specialist',
+    '7+ Years Experience',
+    'relationships', 4.9, 105,
+    '["हिन्दी (Hindi)", "मराठी (Marathi)", "English"]',
+    '["Young Adult Transitions", "Interpersonal Conflict", "Acceptance & Commitment (ACT)"]',
+    '["Secure Video Call", "Audio Telehealth"]',
+    700,
+    'First Session 40% Off for Students',
+    'MD',
+    'Available Thursday, 2:00 PM',
+    1
+)
+ON DUPLICATE KEY UPDATE
+    `user_id` = VALUES(`user_id`),
+    `name` = VALUES(`name`),
+    `credentials` = VALUES(`credentials`),
+    `role_title` = VALUES(`role_title`),
+    `experience` = VALUES(`experience`),
+    `category` = VALUES(`category`),
+    `rating` = VALUES(`rating`),
+    `review_count` = VALUES(`review_count`),
+    `languages` = VALUES(`languages`),
+    `specialties` = VALUES(`specialties`),
+    `formats` = VALUES(`formats`),
+    `fee` = VALUES(`fee`),
+    `student_offer` = VALUES(`student_offer`),
+    `initials` = VALUES(`initials`),
+    `next_slot` = VALUES(`next_slot`),
+    `is_verified` = VALUES(`is_verified`);
 
-INSERT INTO `users` (`user_id`, `full_name`, `email`, `password_hash`, `phone`, `role`, `preferred_language`, `account_status`) VALUES
-(1, 'Aarav Sharma', 'aarav.sharma@example.com', '$2y$10$hashedpassword1', '+91-9876543210', 'user', 'English', 'active'),
-(2, 'Priya Verma', 'priya.verma@example.com', '$2y$10$hashedpassword2', '+91-9876543211', 'user', 'Hindi', 'active'),
-(3, 'Rohan Mehta', 'rohan.mehta@example.com', '$2y$10$hashedpassword3', '+91-9876543212', 'user', 'English', 'active'),
-(4, 'Dr. Ananya Nair', 'dr.ananya@example.com', '$2y$10$hashedpassword4', '+91-9876543213', 'therapist', 'English', 'active'),
-(5, 'Dr. Vikram Sethi', 'dr.vikram@example.com', '$2y$10$hashedpassword5', '+91-9876543214', 'therapist', 'Hindi', 'active'),
-(6, 'Dr. Meera Kapoor', 'dr.meera@example.com', '$2y$10$hashedpassword6', '+91-9876543215', 'therapist', 'English', 'active'),
-(7, 'System Admin', 'admin@mentalhealth.org', '$2y$10$hashedpassword7', '+91-9000000000', 'admin', 'English', 'active');
+-- 3. Model Versions
+INSERT INTO `model_versions` (
+    `model_id`, `model_name`, `model_version`, `algorithm`, `accuracy`, `model_path`, `is_active`
+) VALUES
+(1, 'Hridaya-RF-Baseline', 'v1.0', 'RandomForestClassifier', 91.69, 'ml/models/hridya_rf_baseline.joblib', 0),
+(2, 'Hridaya-XGBoost-Screening', 'v1.0', 'XGBClassifier', 91.95, 'ml/models/hridya_screening_model.joblib', 1)
+ON DUPLICATE KEY UPDATE
+    `model_name` = VALUES(`model_name`),
+    `model_version` = VALUES(`model_version`),
+    `algorithm` = VALUES(`algorithm`),
+    `accuracy` = VALUES(`accuracy`),
+    `model_path` = VALUES(`model_path`),
+    `is_active` = VALUES(`is_active`);
 
+-- 4. Bookings
+INSERT INTO `bookings` (
+    `booking_id`, `user_id`, `therapist_id`, `therapist_name`, `slot`, `share_screening`, `status`
+) VALUES
+(1, 1, 1, 'डॉ. अनन्या शर्मा (Dr. Ananya Sharma)', 'Today, 4:00 PM', 1, 'confirmed'),
+(2, 2, 2, 'डॉ. विक्रमादित्य राव (Dr. Vikramaditya Rao)', 'Tomorrow, 11:30 AM', 1, 'confirmed'),
+(3, 3, 3, 'मीरा देशमुख (Meera Deshmukh, LMFT)', 'Friday, 2:00 PM', 0, 'completed')
+ON DUPLICATE KEY UPDATE
+    `user_id` = VALUES(`user_id`),
+    `therapist_id` = VALUES(`therapist_id`),
+    `therapist_name` = VALUES(`therapist_name`),
+    `slot` = VALUES(`slot`),
+    `share_screening` = VALUES(`share_screening`),
+    `status` = VALUES(`status`);
 
--- ============================================================================
--- 2. THERAPIST PROFILES
--- ============================================================================
+-- 5. Questionnaire Screenings
+INSERT INTO `screenings` (
+    `screening_id`, `user_id`, `answers`, `total_score`, `max_score`,
+    `wellness_score`, `severity`, `risk_level`, `result_state`
+) VALUES
+(1, 1, '[1, 2, 2, 1, 1]', 7, 15, 53, 'Moderate Stress Indication', 'moderate', 'therapist'),
+(2, 2, '[3, 2, 3, 2, 2]', 12, 15, 20, 'Elevated Strain (Support Needed)', 'severe', 'urgent'),
+(3, NULL, '[0, 1, 1, 0, 1]', 3, 15, 80, 'Minimal to Mild Strain', 'minimal', 'self-care')
+ON DUPLICATE KEY UPDATE
+    `user_id` = VALUES(`user_id`),
+    `answers` = VALUES(`answers`),
+    `total_score` = VALUES(`total_score`),
+    `max_score` = VALUES(`max_score`),
+    `wellness_score` = VALUES(`wellness_score`),
+    `severity` = VALUES(`severity`),
+    `risk_level` = VALUES(`risk_level`),
+    `result_state` = VALUES(`result_state`);
 
-INSERT INTO `therapist_profiles` (`therapist_id`, `user_id`, `qualification`, `license_number`, `experience_years`, `bio`, `consultation_fee`, `session_mode`, `verification_status`) VALUES
-(1, 4, 'M.Phil in Clinical Psychology', 'RCI-A10293', 8, 'Specializes in cognitive behavioral therapy for anxiety and workplace burnout.', 1200.00, 'both', 'verified'),
-(2, 5, 'MD Psychiatry', 'MCI-B48291', 12, 'Experienced psychiatrist focusing on mood disorders, depression, and sleep issues.', 1500.00, 'online', 'verified'),
-(3, 6, 'MA in Counseling Psychology', 'RCI-C99301', 4, 'Helps young adults navigate stress, trauma, and relationship challenges.', 800.00, 'online', 'pending');
+-- 6. ML Screenings
+INSERT INTO `ml_screenings` (
+    `ml_screening_id`, `user_id`, `model_id`,
+    `family_history`, `work_study_hours`, `academic_pressure`, `dietary_habits`,
+    `work_pressure`, `sleep_duration`, `financial_stress`, `study_satisfaction`,
+    `cgpa`, `job_satisfaction`, `gender`, `working_or_student`, `age`,
+    `city`, `profession`, `suicidal_thoughts`, `degree`,
+    `prediction`, `risk_probability`, `severity`
+) VALUES
+(1, 1, 2, 0, 9.0, 4.0, 1, 0.0, 5.5, 3.0, 2.0, 7.8, 0.0, 1, 1, 21.0, 12, 3, 0, 4, 1, 0.5840, 'Moderate Stress Indication'),
+(2, 2, 2, 1, 11.0, 5.0, 2, 0.0, 4.0, 4.0, 1.0, 6.9, 0.0, 0, 1, 20.0, 5, 3, 1, 4, 1, 0.8420, 'Elevated Strain (Support Needed)')
+ON DUPLICATE KEY UPDATE
+    `user_id` = VALUES(`user_id`),
+    `model_id` = VALUES(`model_id`),
+    `family_history` = VALUES(`family_history`),
+    `work_study_hours` = VALUES(`work_study_hours`),
+    `academic_pressure` = VALUES(`academic_pressure`),
+    `dietary_habits` = VALUES(`dietary_habits`),
+    `work_pressure` = VALUES(`work_pressure`),
+    `sleep_duration` = VALUES(`sleep_duration`),
+    `financial_stress` = VALUES(`financial_stress`),
+    `study_satisfaction` = VALUES(`study_satisfaction`),
+    `cgpa` = VALUES(`cgpa`),
+    `job_satisfaction` = VALUES(`job_satisfaction`),
+    `gender` = VALUES(`gender`),
+    `working_or_student` = VALUES(`working_or_student`),
+    `age` = VALUES(`age`),
+    `city` = VALUES(`city`),
+    `profession` = VALUES(`profession`),
+    `suicidal_thoughts` = VALUES(`suicidal_thoughts`),
+    `degree` = VALUES(`degree`),
+    `prediction` = VALUES(`prediction`),
+    `risk_probability` = VALUES(`risk_probability`),
+    `severity` = VALUES(`severity`);
 
+-- 7. Chat Sessions
+INSERT INTO `chat_sessions` (
+    `chat_session_id`, `user_id`, `language`, `started_at`, `ended_at`, `status`
+) VALUES
+(1, 1, 'hi', '2026-11-26 19:10:00', NULL, 'active'),
+(2, NULL, 'en', '2026-11-27 22:15:00', '2026-11-27 22:30:00', 'closed')
+ON DUPLICATE KEY UPDATE
+    `user_id` = VALUES(`user_id`),
+    `language` = VALUES(`language`),
+    `started_at` = VALUES(`started_at`),
+    `ended_at` = VALUES(`ended_at`),
+    `status` = VALUES(`status`);
 
--- ============================================================================
--- 3. SPECIALIZATIONS
--- ============================================================================
-
-INSERT INTO `specializations` (`specialization_id`, `specialization_name`, `description`) VALUES
-(1, 'Anxiety Disorders', 'Generalized anxiety, panic attacks, and social anxiety management.'),
-(2, 'Depression', 'Major depressive disorder, persistent low mood, and emotional fatigue.'),
-(3, 'Stress & Burnout', 'Workplace pressure, academic stress, and coping mechanisms.'),
-(4, 'Trauma & PTSD', 'Recovery support for past emotional or psychological trauma.'),
-(5, 'Sleep Disorders', 'Insomnia and stress-related sleep disturbances.');
-
-
--- ============================================================================
--- 4. THERAPIST SPECIALIZATIONS
--- ============================================================================
-
-INSERT INTO `therapist_specializations` (`therapist_id`, `specialization_id`) VALUES
-(1, 1),
-(1, 3),
-(2, 2),
-(2, 5),
-(3, 1),
-(3, 4);
-
-
--- ============================================================================
--- 5. QUESTIONNAIRES
--- ============================================================================
-
-INSERT INTO `questionnaires` (`questionnaire_id`, `title`, `description`, `version`, `is_active`) VALUES
-(1, 'PHQ-9 Depression Screening', 'Standard 9-item questionnaire to screen for the presence and severity of depression.', '1.0', 1),
-(2, 'GAD-7 Anxiety Assessment', '7-item self-report scale used to measure generalized anxiety symptoms.', '1.0', 1);
-
-
--- ============================================================================
--- 6. QUESTIONS
--- ============================================================================
-
-INSERT INTO `questions` (`question_id`, `questionnaire_id`, `question_text`, `question_type`, `display_order`, `is_required`) VALUES
-(1, 1, 'Little interest or pleasure in doing things over the last 2 weeks?', 'multiple_choice', 1, 1),
-(2, 1, 'Feeling down, depressed, or hopeless?', 'multiple_choice', 2, 1),
-(3, 1, 'Trouble falling or staying asleep, or sleeping too much?', 'multiple_choice', 3, 1),
-(4, 1, 'Feeling tired or having little energy?', 'multiple_choice', 4, 1),
-(5, 2, 'Feeling nervous, anxious, or on edge?', 'multiple_choice', 1, 1),
-(6, 2, 'Not being able to stop or control worrying?', 'multiple_choice', 2, 1),
-(7, 2, 'Trouble relaxing during daily activities?', 'scale', 3, 1);
-
-
--- ============================================================================
--- 7. MODEL VERSIONS
--- ============================================================================
-
-INSERT INTO `model_versions` (`model_id`, `model_name`, `model_version`, `algorithm`, `accuracy`, `model_path`, `is_active`) VALUES
-(1, 'MedGemma-MentalHealth', 'v1.0', 'Fine-Tuned Transformer LLM', 89.50, '/models/medgemma_mh_v1.bin', 0),
-(2, 'MedGemma-MentalHealth', 'v2.1', 'Fine-Tuned Transformer LLM + Risk Classifier', 93.80, '/models/medgemma_mh_v2_1.bin', 1);
-
-
--- ============================================================================
--- 8. CHAT SESSIONS
--- ============================================================================
-
-INSERT INTO `chat_sessions` (`chat_session_id`, `user_id`, `session_title`, `started_at`, `ended_at`, `status`) VALUES
-(1, 1, 'Dealing with exam stress and sleep issues', '2026-11-10 10:00:00', '2026-11-10 10:25:00', 'closed'),
-(2, 2, 'Feeling overwhelmed at work lately', '2026-11-14 18:30:00', NULL, 'active');
-
-
--- ============================================================================
--- 9. CHAT MESSAGES
--- ============================================================================
-
-INSERT INTO `chat_messages` (`message_id`, `chat_session_id`, `sender`, `message_text`, `sent_at`) VALUES
-(1, 1, 'user', 'Hi, I have been struggling to sleep before my final exams.', '2026-11-10 10:00:15'),
-(2, 1, 'assistant', 'I hear you. Exam pressure can make it very hard to unwind. How many hours of sleep are you getting right now?', '2026-11-10 10:00:22'),
-(3, 1, 'user', 'Barely 4 hours a night for the past week.', '2026-11-10 10:01:10'),
-(4, 1, 'assistant', 'That sounds exhausting. Would you like to try a quick breathing exercise or take a short stress screening?', '2026-11-10 10:01:18'),
-(5, 2, 'user', 'I feel constantly anxious about meeting deadlines.', '2026-11-14 18:30:10'),
-(6, 2, 'assistant', 'Thank you for sharing that. Let us break down what is feeling most urgent today.', '2026-11-14 18:30:18');
-
-
--- ============================================================================
--- 10. ASSESSMENT SESSIONS
--- ============================================================================
-
-INSERT INTO `assessment_sessions` (`assessment_id`, `user_id`, `questionnaire_id`, `started_at`, `completed_at`, `status`) VALUES
-(1, 1, 1, '2026-11-10 10:30:00', '2026-11-10 10:35:00', 'completed'),
-(2, 2, 2, '2026-11-14 19:00:00', '2026-11-14 19:04:00', 'completed'),
-(3, 3, 1, '2026-11-15 14:15:00', NULL, 'abandoned');
-
-
--- ============================================================================
--- 11. ASSESSMENT RESULTS
--- ============================================================================
-
-INSERT INTO `assessment_results` (`result_id`, `assessment_id`, `model_id`, `predicted_category`, `prediction_score`, `risk_level`, `medgemma_explanation`) VALUES
-(1, 1, 2, 'Moderate Depression & Fatigue', 0.785, 'moderate', 'User reported frequent sleep disruption and low energy over two weeks. Recommend guided sleep hygiene and follow-up check-in.'),
-(2, 2, 2, 'Severe Generalized Anxiety', 0.912, 'high', 'High frequency of uncontrollable worry and restlessness detected. Immediate consultation with a verified therapist is advised.');
-
-
--- ============================================================================
--- 12. ASSESSMENT RESPONSES
--- ============================================================================
-
-INSERT INTO `assessment_responses` (`response_id`, `assessment_id`, `question_id`, `answer_text`, `answer_score`) VALUES
-(1, 1, 1, 'Several days', 1.00),
-(2, 1, 2, 'More than half the days', 2.00),
-(3, 1, 3, 'Nearly every day', 3.00),
-(4, 1, 4, 'More than half the days', 2.00),
-(5, 2, 5, 'Nearly every day', 3.00),
-(6, 2, 6, 'Nearly every day', 3.00),
-(7, 2, 7, 'High difficulty relaxing (8/10)', 3.00);
+-- 8. Chat Messages
+INSERT INTO `chat_messages` (
+    `message_id`, `chat_session_id`, `user_id`, `sender`,
+    `language`, `message_text`, `is_crisis`, `sent_at`
+) VALUES
+(1, 1, 1, 'user', 'hi', 'परीक्षा के तनाव से बहुत घबराहट हो रही है और नींद भी नहीं आती।', 0, '2026-11-26 19:10:12'),
+(2, 1, 1, 'assistant', 'hi', 'नींद की कमी मन और मस्तिष्क को और थका देती है। क्या आप 4-7-8 शांत सांस लेने की तकनीक आजमाना चाहेंगे, या हम एक छोटा तनाव मूल्यांकन करें?', 0, '2026-11-26 19:10:15'),
+(3, 2, NULL, 'user', 'en', 'I feel completely overwhelmed and hopeless right now.', 1, '2026-11-27 22:15:08'),
+(4, 2, NULL, 'assistant', 'en', 'I hear you with complete empathy, and your emotions are valid. Would you like us to do a 2-minute wellness screening to chart your next steps?', 0, '2026-11-27 22:15:11')
+ON DUPLICATE KEY UPDATE
+    `chat_session_id` = VALUES(`chat_session_id`),
+    `user_id` = VALUES(`user_id`),
+    `sender` = VALUES(`sender`),
+    `language` = VALUES(`language`),
+    `message_text` = VALUES(`message_text`),
+    `is_crisis` = VALUES(`is_crisis`),
+    `sent_at` = VALUES(`sent_at`);
