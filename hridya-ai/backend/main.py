@@ -12,9 +12,9 @@ from security import get_current_user
 from models import User, Appointment
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-
+from models import User, Screening, ChatMessage, Therapist, Appointment
 from routers.auth import router as auth_router
-
+from database import get_db
 
 # Load environment variables from backend/.env
 ENV_PATH = Path(__file__).resolve().parent / ".env"
@@ -102,6 +102,10 @@ class BookingRequest(BaseModel):
     therapist_id: int
     slot: str
     share_screening: bool = False
+
+class ChatHistoryRequest(BaseModel):
+    user_message: str
+    assistant_message: str
 
 
 # Chat Configuration
@@ -522,4 +526,68 @@ def list_my_bookings(
             "created_at": booking.created_at,
         }
         for booking in bookings
+    ]
+# Chat History APIs
+
+@app.post("/api/chat/history")
+def save_chat_history(
+    data: ChatHistoryRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    user_message = data.user_message.strip()
+    assistant_message = data.assistant_message.strip()
+
+    if not user_message or not assistant_message:
+        raise HTTPException(
+            status_code=400,
+            detail="Both messages are required."
+        )
+
+    try:
+        user_chat = ChatMessage(
+            user_id=current_user.id,
+            sender="user",
+            message_text=user_message
+        )
+
+        assistant_chat = ChatMessage(
+            user_id=current_user.id,
+            sender="assistant",
+            message_text=assistant_message
+        )
+
+        db.add_all([user_chat, assistant_chat])
+        db.commit()
+
+        return {"message": "Chat history saved successfully"}
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save chat history."
+        )
+
+
+@app.get("/api/chat/history")
+def get_chat_history(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    chats = (
+        db.query(ChatMessage)
+        .filter(ChatMessage.user_id == current_user.id)
+        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+        .all()
+    )
+
+    return [
+        {
+            "id": chat.id,
+            "sender": chat.sender,
+            "message": chat.message_text,
+            "created_at": chat.created_at
+        }
+        for chat in chats
     ]

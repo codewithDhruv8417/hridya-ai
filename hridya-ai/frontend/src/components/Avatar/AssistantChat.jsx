@@ -1,21 +1,25 @@
+
 import { useState, useEffect, useRef } from 'react';
 import Avatar3D from './Avatar3D';
-import { 
-  MicIcon, 
-  MicOffIcon, 
-  SendIcon, 
-  Volume2Icon, 
-  VolumeXIcon, 
-  GlobeIcon, 
-  SparklesIcon, 
+import {
+  MicIcon,
+  MicOffIcon,
+  SendIcon,
+  Volume2Icon,
+  VolumeXIcon,
+  GlobeIcon,
+  SparklesIcon,
   HeartPulseIcon,
-  ShieldCheckIcon 
+  ShieldCheckIcon
 } from '../Icons';
 import { api } from '../../api';
 
-export default function AssistantChat({ onNavigateToScreening, onNavigateToTherapists }) {
-  const [selectedLanguage, setSelectedLanguage] = useState('hi'); // 'hi' | 'en' | 'bn' | 'mr' | 'ta'
-  const [avatarState, setAvatarState] = useState('idle'); // 'idle' | 'listening' | 'thinking' | 'speaking'
+export default function AssistantChat({
+  onNavigateToScreening,
+  onNavigateToTherapists
+}) {
+  const [selectedLanguage, setSelectedLanguage] = useState('hi');
+  const [avatarState, setAvatarState] = useState('idle');
   const [inputText, setInputText] = useState('');
   const [isMicActive, setIsMicActive] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
@@ -23,10 +27,12 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
 
   const recognitionRef = useRef(null);
   const synthRef = useRef(window.speechSynthesis || null);
-  const messagesEndRef = useRef(null);
+
+  // Ref for chat messages container only
+  const messagesContainerRef = useRef(null);
+
   const msgIdCounter = useRef(10);
 
-  // Supported languages list
   const languages = [
     { code: 'hi', label: 'हिन्दी (Hindi)', voiceLang: 'hi-IN' },
     { code: 'en', label: 'English', voiceLang: 'en-IN' },
@@ -39,18 +45,21 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
     switch (lang) {
       case 'en':
         return 'Hello, I am Nurse Ananya. Whatever stress or weight you are carrying in your mind today, you can share it here safely. How are you feeling right now?';
+
       case 'bn':
         return 'নমস্কার। আমি নার্স অনন্যা। আপনার মনের যে কোনো উদ্বেগ আপনি নিঃসংকোচে বলতে পারেন। আপনি আজ কেমন অনুভব করছেন?';
+
       case 'mr':
         return 'नमस्कार. मी नर्स अनन्या आहे. तुमच्या मनातील कोणताही ताण किंवा भावना तुम्ही मनमोकळेपणाने सांगू शकता. तुम्हाला आज कसे वाटत आहे?';
+
       case 'ta':
         return 'வணக்கம், நான் செவிலியர் அனன்யா. உங்கள் மனதில் இருக்கும் கவலைகளை தயக்கமின்றி பகிர்ந்துகொள்ளலாம். இன்று நீங்கள் எப்படி உணர்கிறீர்கள்?';
+
       default:
         return 'नमस्ते। मैं नर्स अनन्या हूँ। आपके मन में जो भी उलझन या तनाव है, आप मुझसे बेझिझक साझा कर सकते हैं। आप आज कैसा महसूस कर रहे हैं?';
     }
   };
 
-  // Initial greeting depending on language
   const [messages, setMessages] = useState([
     {
       id: 1,
@@ -62,6 +71,7 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
 
   const handleLanguageChange = (newLang) => {
     setSelectedLanguage(newLang);
+
     if (messages.length <= 1) {
       setMessages([
         {
@@ -74,20 +84,29 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
     }
   };
 
-  // Scroll to bottom on new message
+  // Scroll ONLY inside the messages container
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const container = messagesContainerRef.current;
+
+    if (!container) return;
+
+    requestAnimationFrame(() => {
+      container.scrollTop = container.scrollHeight;
+    });
   }, [messages, avatarState]);
 
-  // Speak text using Web Speech API
+  // Text-to-speech
   const speakResponse = (text) => {
     if (!ttsEnabled || !synthRef.current) return;
 
-    // Stop ongoing speech
     synthRef.current.cancel();
 
     const utterance = new SpeechSynthesisUtterance(text);
-    const langObj = languages.find(l => l.code === selectedLanguage);
+
+    const langObj = languages.find(
+      l => l.code === selectedLanguage
+    );
+
     utterance.lang = langObj ? langObj.voiceLang : 'en-US';
     utterance.rate = 0.95;
     utterance.pitch = 1.05;
@@ -110,9 +129,10 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
     synthRef.current.speak(utterance);
   };
 
-  // Stop speaking on unmount
+  // Stop speech when component unmounts
   useEffect(() => {
     const synth = synthRef.current;
+
     return () => {
       if (synth) {
         synth.cancel();
@@ -120,40 +140,53 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
     };
   }, []);
 
-  // Handle Speech Recognition (Microphone STT)
+  // Microphone speech recognition
   const toggleMicrophone = () => {
     if (isMicActive) {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
       }
+
       setIsMicActive(false);
       setAvatarState('idle');
       return;
     }
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const SpeechRecognition =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      // Fallback simulation for unsupported environments or denied permissions
       setIsMicActive(true);
       setAvatarState('listening');
 
       setTimeout(() => {
-        const simulatedText = selectedLanguage === 'hi' 
-          ? 'मुझे आजकल पढ़ाई और भविष्य को लेकर बहुत चिंता हो रही है, नींद भी ठीक से नहीं आती।'
-          : 'I have been feeling constantly anxious about exams and unable to sleep well.';
+        const simulatedText =
+          selectedLanguage === 'hi'
+            ? 'मुझे आजकल पढ़ाई और भविष्य को लेकर बहुत चिंता हो रही है, नींद भी ठीक से नहीं आती।'
+            : 'I have been feeling constantly anxious about exams and unable to sleep well.';
+
         setInputText(simulatedText);
         setIsMicActive(false);
         setAvatarState('idle');
       }, 3000);
+
       return;
     }
 
     try {
       const recognition = new SpeechRecognition();
+
       recognitionRef.current = recognition;
-      const langObj = languages.find(l => l.code === selectedLanguage);
-      recognition.lang = langObj ? langObj.voiceLang : 'hi-IN';
+
+      const langObj = languages.find(
+        l => l.code === selectedLanguage
+      );
+
+      recognition.lang = langObj
+        ? langObj.voiceLang
+        : 'hi-IN';
+
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
 
@@ -163,7 +196,9 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
       };
 
       recognition.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
+        const transcript =
+          event.results[0][0].transcript;
+
         setInputText(transcript);
         handleSendMessage(transcript);
       };
@@ -175,98 +210,135 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
 
       recognition.onend = () => {
         setIsMicActive(false);
-        if (avatarState === 'listening') {
-          setAvatarState('idle');
-        }
+        setAvatarState('idle');
       };
 
       recognition.start();
+
     } catch {
       setIsMicActive(false);
       setAvatarState('idle');
     }
   };
 
-  // Process user message and formulate empathetic clinical response
+  // Send message to backend
   const handleSendMessage = (textToSend = null) => {
-    const text = (typeof textToSend === 'string' ? textToSend : inputText).trim();
+    const text = (
+      typeof textToSend === 'string'
+        ? textToSend
+        : inputText
+    ).trim();
+
     if (!text) return;
 
-    // Append user message
     msgIdCounter.current += 1;
+
     const userMsg = {
       id: msgIdCounter.current,
       sender: 'user',
       text: text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit'
+      })
     };
 
     setMessages(prev => [...prev, userMsg]);
     setInputText('');
     setAvatarState('thinking');
 
-    // Sending the message to the backend, the reply comes from there
-    api('/api/chat', 'POST', { message: text, language: selectedLanguage })
+    api('/api/chat', 'POST', {
+      message: text,
+      language: selectedLanguage
+    })
       .then((data) => {
         msgIdCounter.current += 1;
-        setMessages(prev => [...prev, {
-          id: msgIdCounter.current,
-          sender: 'assistant',
-          text: data.reply,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }]);
+
+        setMessages(prev => [
+          ...prev,
+          {
+            id: msgIdCounter.current,
+            sender: 'assistant',
+            text: data.reply,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit'
+            })
+          }
+        ]);
+
         setAvatarState('idle');
         speakResponse(data.reply);
       })
       .catch(() => {
         setAvatarState('idle');
+
         msgIdCounter.current += 1;
-        setMessages(prev => [...prev, {
-          id: msgIdCounter.current,
-          sender: 'assistant',
-          text: 'Backend se connect nahi ho paya. Pehle server start karein: uvicorn main:app --reload',
-          timestamp: 'Just now'
-        }]);
+
+        setMessages(prev => [
+          ...prev,
+          {
+            id: msgIdCounter.current,
+            sender: 'assistant',
+            text: 'Backend se connect nahi ho paya. Pehle server start karein: uvicorn main:app --reload',
+            timestamp: 'Just now'
+          }
+        ]);
       });
   };
 
-  const quickPrompts = selectedLanguage === 'hi' ? [
-    'परीक्षा के तनाव से बहुत घबराहट हो रही है',
-    'रात को ठीक से नींद नहीं आती',
-    'किसी काम में मन नहीं लगता, बहुत अकेलापन है'
-  ] : [
-    'I feel overwhelmed by deadlines and exams',
-    'Having trouble sleeping and constantly overthinking',
-    'Feeling emotionally exhausted and disconnected'
-  ];
+  const quickPrompts = selectedLanguage === 'hi'
+    ? [
+        'परीक्षा के तनाव से बहुत घबराहट हो रही है',
+        'रात को ठीक से नींद नहीं आती',
+        'किसी काम में मन नहीं लगता, बहुत अकेलापन है'
+      ]
+    : [
+        'I feel overwhelmed by deadlines and exams',
+        'Having trouble sleeping and constantly overthinking',
+        'Feeling emotionally exhausted and disconnected'
+      ];
 
   return (
-    <section className="assistant-section" aria-label="AI Wellness Assistant">
+    <section
+      className="assistant-section"
+      aria-label="AI Wellness Assistant"
+    >
       <div className="assistant-container">
+
         {/* Top Control Bar */}
         <div className="assistant-top-bar">
+
           <div className="assistant-badge-group">
             <span className="live-status-dot" />
-            <span className="assistant-title-text">नर्स अनन्या • Interactive 3D Wellness Companion</span>
+            <span className="assistant-title-text">
+              नर्स अनन्या • Interactive 3D Wellness Companion
+            </span>
           </div>
 
           <div className="assistant-controls-right">
+
             {/* Language Selector */}
             <div className="lang-picker-wrapper">
               <GlobeIcon size={16} className="lang-icon" />
+
               <select
                 value={selectedLanguage}
-                onChange={(e) => handleLanguageChange(e.target.value)}
+                onChange={(e) =>
+                  handleLanguageChange(e.target.value)
+                }
                 className="lang-select"
                 aria-label="Select conversation language"
               >
                 {languages.map(l => (
-                  <option key={l.code} value={l.code}>{l.label}</option>
+                  <option key={l.code} value={l.code}>
+                    {l.label}
+                  </option>
                 ))}
               </select>
             </div>
 
-            {/* TTS Mute Toggle */}
+            {/* Voice Toggle */}
             <button
               type="button"
               className={`btn-tts-toggle ${ttsEnabled ? 'active' : ''}`}
@@ -275,92 +347,149 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
                   synthRef.current.cancel();
                   setAvatarState('idle');
                 }
+
                 setTtsEnabled(!ttsEnabled);
               }}
-              title={ttsEnabled ? 'Mute spoken voice' : 'Enable spoken voice'}
+              title={
+                ttsEnabled
+                  ? 'Mute spoken voice'
+                  : 'Enable spoken voice'
+              }
             >
-              {ttsEnabled ? <Volume2Icon size={16} /> : <VolumeXIcon size={16} />}
-              <span>{ttsEnabled ? 'Voice On' : 'Voice Off'}</span>
+              {ttsEnabled
+                ? <Volume2Icon size={16} />
+                : <VolumeXIcon size={16} />}
+
+              <span>
+                {ttsEnabled ? 'Voice On' : 'Voice Off'}
+              </span>
             </button>
+
           </div>
         </div>
 
-        {/* Main Interface Layout: Avatar Left, Conversation Right */}
+        {/* Main Interface */}
         <div className="assistant-main-grid">
-          {/* Left Column: 3D Nurse Avatar Viewport */}
+
+          {/* Left Column: Avatar */}
           <div className="avatar-viewport-panel">
-            <Avatar3D 
-              avatarState={avatarState} 
+
+            <Avatar3D
+              avatarState={avatarState}
               speechVolume={speechVolume}
             />
 
-            {/* Quick Pathways Card */}
+            {/* Quick Pathways */}
             <div className="avatar-care-bridge-card">
+
               <div className="bridge-header">
-                <SparklesIcon size={16} className="bridge-icon" />
-                <span className="bridge-title">Ready for structured guidance?</span>
+                <SparklesIcon
+                  size={16}
+                  className="bridge-icon"
+                />
+
+                <span className="bridge-title">
+                  Ready for structured guidance?
+                </span>
               </div>
+
               <p className="bridge-desc">
                 Transition smoothly to a self-guided psychometric assessment to evaluate your wellness score.
               </p>
+
               <div className="bridge-buttons-col">
+
                 <button
                   type="button"
                   className="btn-bridge-screening"
                   onClick={onNavigateToScreening}
                 >
                   <SparklesIcon size={14} />
-                  <span>Take 2-Min Mental Health Screening</span>
+                  <span>
+                    Take 2-Min Mental Health Screening
+                  </span>
                 </button>
+
                 <button
                   type="button"
                   className="btn-bridge-therapist"
                   onClick={onNavigateToTherapists}
                 >
                   <HeartPulseIcon size={14} />
-                  <span>Browse Campus & Licensed Therapists</span>
+                  <span>
+                    Browse Campus & Licensed Therapists
+                  </span>
                 </button>
+
               </div>
             </div>
           </div>
 
-          {/* Right Column: Conversational Interface */}
+          {/* Right Column: Chat */}
           <div className="chat-conversation-panel">
+
             {/* Messages Feed */}
-            <div className="messages-scroll-area">
+            <div
+              className="messages-scroll-area"
+              ref={messagesContainerRef}
+            >
               {messages.map((m) => (
-                <div key={m.id} className={`message-row ${m.sender === 'user' ? 'row-user' : 'row-assistant'}`}>
+                <div
+                  key={m.id}
+                  className={`message-row ${
+                    m.sender === 'user'
+                      ? 'row-user'
+                      : 'row-assistant'
+                  }`}
+                >
                   {m.sender === 'assistant' && (
                     <div className="assistant-avatar-tiny">
                       <span>HA</span>
                     </div>
                   )}
-                  <div className={`message-bubble ${m.sender === 'user' ? 'bubble-user' : 'bubble-assistant'}`}>
-                    <p className="bubble-text">{m.text}</p>
-                    <span className="bubble-time">{m.timestamp}</span>
+
+                  <div
+                    className={`message-bubble ${
+                      m.sender === 'user'
+                        ? 'bubble-user'
+                        : 'bubble-assistant'
+                    }`}
+                  >
+                    <p className="bubble-text">
+                      {m.text}
+                    </p>
+
+                    <span className="bubble-time">
+                      {m.timestamp}
+                    </span>
                   </div>
                 </div>
               ))}
 
+              {/* Typing Indicator */}
               {avatarState === 'thinking' && (
                 <div className="message-row row-assistant">
+
                   <div className="assistant-avatar-tiny">
                     <span>HA</span>
                   </div>
+
                   <div className="message-bubble bubble-assistant bubble-typing">
                     <span className="typing-dot" />
                     <span className="typing-dot" />
                     <span className="typing-dot" />
                   </div>
+
                 </div>
               )}
-
-              <div ref={messagesEndRef} />
             </div>
 
-            {/* Quick Suggestion Chips */}
+            {/* Quick Suggestions */}
             <div className="quick-prompts-bar">
-              <span className="prompts-label">Quick check-in:</span>
+              <span className="prompts-label">
+                Quick check-in:
+              </span>
+
               <div className="prompts-slider">
                 {quickPrompts.map((p, i) => (
                   <button
@@ -377,25 +506,49 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
 
             {/* Input & Voice Controls */}
             <div className="chat-input-container">
-              {/* Visible Microphone Button with Pulse */}
+
               <button
                 type="button"
-                className={`btn-mic-large ${isMicActive ? 'mic-listening-active' : ''}`}
+                className={`btn-mic-large ${
+                  isMicActive ? 'mic-listening-active' : ''
+                }`}
                 onClick={toggleMicrophone}
-                aria-label={isMicActive ? 'Stop listening' : 'Start speaking with microphone'}
-                title={isMicActive ? 'Listening... click to stop' : 'Click to speak via microphone'}
+                aria-label={
+                  isMicActive
+                    ? 'Stop listening'
+                    : 'Start speaking with microphone'
+                }
+                title={
+                  isMicActive
+                    ? 'Listening... click to stop'
+                    : 'Click to speak via microphone'
+                }
               >
-                {isMicActive ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
-                {isMicActive && <span className="mic-wave-ring" />}
+                {isMicActive
+                  ? <MicOffIcon size={20} />
+                  : <MicIcon size={20} />}
+
+                {isMicActive && (
+                  <span className="mic-wave-ring" />
+                )}
               </button>
 
-              <form 
-                onSubmit={(e) => { e.preventDefault(); handleSendMessage(); }}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendMessage();
+                }}
                 className="input-form-inner"
               >
                 <input
                   type="text"
-                  placeholder={isMicActive ? 'Listening... speak now' : (selectedLanguage === 'hi' ? 'यहाँ अपने विचार या भावनाएं लिखें...' : 'Type your thoughts or feelings here...')}
+                  placeholder={
+                    isMicActive
+                      ? 'Listening... speak now'
+                      : selectedLanguage === 'hi'
+                        ? 'यहाँ अपने विचार या भावनाएं लिखें...'
+                        : 'Type your thoughts or feelings here...'
+                  }
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   className="chat-text-input"
@@ -409,13 +562,22 @@ export default function AssistantChat({ onNavigateToScreening, onNavigateToThera
                 >
                   <SendIcon size={18} />
                 </button>
+
               </form>
             </div>
 
+            {/* Confidentiality Footer */}
             <div className="chat-confidential-foot">
-              <ShieldCheckIcon size={13} className="foot-shield" />
-              <span>All conversations with Nurse Ananya are strictly private and encrypted.</span>
+              <ShieldCheckIcon
+                size={13}
+                className="foot-shield"
+              />
+
+              <span>
+                All conversations with Nurse Ananya are strictly private and encrypted.
+              </span>
             </div>
+
           </div>
         </div>
       </div>

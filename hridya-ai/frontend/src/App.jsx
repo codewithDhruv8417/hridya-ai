@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import LandingPage from './components/LandingPage';
@@ -9,15 +10,19 @@ import Footer from './components/Footer';
 import { api, clearToken, getToken } from './api';
 import './App.css';
 
-export default function App() {
-  const [activeView, setActiveView] = useState('home');
+const VALID_VIEWS = ['home', 'assistant', 'screening', 'therapists'];
 
-  // Authentication state
+export default function App() {
+  const [activeView, setActiveView] = useState(() => {
+    const savedView = sessionStorage.getItem('activeView');
+    return VALID_VIEWS.includes(savedView) ? savedView : 'home';
+  });
+
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authInitialView, setAuthInitialView] = useState('choice');
   const [currentUser, setCurrentUser] = useState(null);
 
-  // Restore login session after page refresh
+  // Restore login session after refresh
   useEffect(() => {
     const restoreSession = async () => {
       if (!getToken()) return;
@@ -45,16 +50,25 @@ export default function App() {
 
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
+    setIsAuthOpen(false);
   };
 
   const handleLogout = () => {
     clearToken();
     setCurrentUser(null);
+    navigateToView('home');
   };
 
   const navigateToView = (viewName) => {
+    if (!VALID_VIEWS.includes(viewName)) return;
+
     setActiveView(viewName);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    sessionStorage.setItem('activeView', viewName);
+
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+    });
   };
 
   return (
