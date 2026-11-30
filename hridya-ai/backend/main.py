@@ -1,47 +1,45 @@
+
 import os
+import json
+import re
 from pathlib import Path
 
 import requests
-import joblib
-import pandas as pd
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+
 from database import get_db
 from security import get_current_user
-from models import User, Appointment
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from models import User, Screening, ChatMessage, Therapist, Appointment
+from models import User, Appointment, ChatMessage
 from routers.auth import router as auth_router
-from database import get_db
+from ml_service import ml_service
 
-# Load environment variables from backend/.env
+
+# =========================================================
+# ENVIRONMENT CONFIGURATION
+# =========================================================
+
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 
-import joblib
-import pandas as pd
-from fastapi import FastAPI, HTTPException, Depends
-from sqlalchemy.orm import Session
-from database import get_db
-from security import get_current_user
-from models import User, Appointment
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
-from routers.auth import router as auth_router
+# =========================================================
+# FASTAPI APPLICATION
+# =========================================================
 
+app = FastAPI(
+    title="Hridaya AI API",
+    version="2.0.0"
+)
 
-app = FastAPI(title="Hridaya AI API", version="1.0.0")
-
-# Authentication routes
 app.include_router(auth_router)
 
-# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
@@ -50,52 +48,48 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load ML model
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-MODEL_PATH = PROJECT_ROOT / "ml" / "models" / "hridya_screening_model.joblib"
 
-try:
-    ml_model = joblib.load(MODEL_PATH)
-except Exception as e:
-    ml_model = None
-    print(f"Failed to load ML model from {MODEL_PATH}: {e}")
+# =========================================================
+# REQUEST / RESPONSE MODELS
+# =========================================================
 
+class ChatTurn(BaseModel):
+    role: str
+    text: str
 
-# Request Models
 
 class ChatRequest(BaseModel):
     message: str
     language: str = "hi"
+    history: list[ChatTurn] = Field(default_factory=list)
 
 
 class ScreeningRequest(BaseModel):
     answers: list[int]
 
 
+# The role-specific columns are nullable because the CSV contains NaN
+# for fields that do not apply to the selected role.
 class MLScreeningIn(BaseModel):
-    family_history: int
-    work_study_hours: float
-    academic_pressure: float
-    dietary_habits: int
-    work_pressure: float
-    sleep_duration: float
-    financial_stress: float
-    study_satisfaction: float
-    cgpa: float
-    job_satisfaction: float
-    gender: int
-    working_or_student: int
     age: float
-    city: int
-    profession: int
-    suicidal_thoughts: int
-    degree: int
+    work_study_hours: float
+    academic_pressure: float | None = None
+    work_pressure: float | None = None
+    study_satisfaction: float | None = None
+    job_satisfaction: float | None = None
+    cgpa: float | None = None
+    financial_stress: float
+    dietary_habits: str
+    sleep_duration: str
+    family_history: str
+    working_or_student: str
 
 
 class MLScreeningOut(BaseModel):
     prediction: int
     risk_probability: float
     severity: str
+    recommendation: dict
 
 
 class BookingRequest(BaseModel):
@@ -103,45 +97,60 @@ class BookingRequest(BaseModel):
     slot: str
     share_screening: bool = False
 
+
 class ChatHistoryRequest(BaseModel):
     user_message: str
     assistant_message: str
 
 
-# Chat Configuration
+# =========================================================
+# CRISIS SUPPORT CONFIGURATION
+# =========================================================
 
 CRISIS_WORDS = [
     "suicide",
     "kill myself",
     "end my life",
     "self harm",
+    "self-harm",
+    "want to die",
     "आत्महत्या",
     "मरना चाहता",
     "खुद को मार",
 ]
 
-CHAT_REPLIES = {
-    "hi": {
-        "crisis": "मैं आपकी बात बहुत गंभीरता से सुन रही हूँ और आप अकेले नहीं हैं। कृपया अभी Tele-MANAS (14416) पर कॉल करें या किसी भरोसेमंद व्यक्ति को तुरंत बताएं। मैं यहाँ आपके साथ हूँ।",
-        "sleep": "नींद की कमी मन और मस्तिष्क को और थका देती है। क्या आप 4-7-8 शांत सांस लेने की तकनीक आजमाना चाहेंगे, या हम एक छोटा तनाव मूल्यांकन करें?",
-        "exam": "परीक्षा और भविष्य का दबाव स्वाभाविक है। अपनी भावनाओं को शब्दों में कहना ही सुधार का पहला कदम है। आप हमारे 2-मिनट के कल्याण मूल्यांकन से अपना तनाव स्तर समझ सकते हैं।",
-        "general": "मैं आपकी बात पूरी संवेदनशीलता से सुन रही हूँ। आपकी भावनाएं महत्वपूर्ण हैं। क्या आप चाहेंगे कि हम आपके कल्याण स्तर की जांच करें ताकि सही मार्गदर्शन मिल सके?",
-    },
-    "en": {
-        "crisis": "I hear you, and you are not alone. Please call Tele-MANAS (14416) right now or tell someone you trust immediately. I am here with you.",
-        "sleep": "Disrupted sleep amplifies emotional fatigue. Would you like to try a calming 4-7-8 breathing exercise together, or do a brief stress screening?",
-        "exam": "Academic and future pressure is heavy to carry alone, and naming it is the first step. A 2-minute screening can help clarify your stress level.",
-        "general": "I hear you with complete empathy, and your emotions are valid. Would you like us to do a 2-minute wellness screening to chart your next steps?",
-    },
+CRISIS_REPLY = {
+    "hi": (
+        "मैं आपकी बात बहुत गंभीरता से सुन रही हूँ। "
+        "आपको इस समय अकेले इससे नहीं गुजरना है। "
+        "कृपया अभी किसी भरोसेमंद व्यक्ति को अपने पास बुलाएँ। "
+        "भारत में Tele-MANAS की मुफ्त सहायता के लिए 14416 पर "
+        "कॉल कर सकते हैं। अगर तत्काल खतरा है, तो नजदीकी "
+        "अस्पताल या स्थानीय emergency service से संपर्क करें।"
+    ),
+    "en": (
+        "I'm really glad you told me. Your safety matters. "
+        "Please reach out to someone you trust and ask them "
+        "to stay with you. In India, you can contact "
+        "Tele-MANAS at 14416 for mental health support. "
+        "If you may act on these thoughts or are in immediate "
+        "danger, contact local emergency services or go to "
+        "the nearest emergency department now."
+    ),
 }
 
 
-# Basic Routes
+# =========================================================
+# BASIC ROUTES
+# =========================================================
 
 @app.get("/")
 def root():
     return {
-        "message": "Hridaya AI API is running. Visit /docs for interactive API documentation."
+        "message": (
+            "Hridaya AI API is running. "
+            "Visit /docs for interactive API documentation."
+        )
     }
 
 
@@ -149,131 +158,290 @@ def root():
 def health():
     return {
         "status": "ok",
-        "ml_model_loaded": ml_model is not None
+        "ml_model_loaded": ml_service.model is not None
     }
 
 
-# Gemini-powered Chat API
+# =========================================================
+# GEMINI CHAT API
+# =========================================================
 
-@app.post("/api/chat")
-def chat(data: ChatRequest):
-    msg = data.message.strip()
 
-    if not msg:
-        raise HTTPException(
-            status_code=400,
-            detail="Message cannot be empty"
-        )
-
-    lang = data.language if data.language in ["hi", "en"] else "en"
-    msg_lower = msg.lower()
-
-    # Crisis messages receive an immediate support response.
-    # Gemini is not called for these messages.
-    for word in CRISIS_WORDS:
-        if word in msg_lower:
-            return {
-                "reply": CHAT_REPLIES[lang]["crisis"],
-                "language": lang,
-                "crisis": True
-            }
-
+def _gemini_text(prompt: str, max_tokens: int = 850) -> str:
     if not GEMINI_API_KEY:
-        raise HTTPException(
-            status_code=500,
-            detail="Gemini API key is not configured."
-        )
-
-    language_instruction = (
-        "Reply in natural Hindi using Devanagari script."
-        if lang == "hi"
-        else "Reply in clear, natural English."
-    )
-
-    prompt = f"""
-You are Hridaya AI, a compassionate mental wellness support chatbot.
-
-Your responsibilities:
-- Listen empathetically and respond without judging.
-- Use simple, warm and supportive language.
-- Ask one relevant follow-up question when appropriate.
-- Suggest practical, safe coping strategies.
-- Never diagnose mental health conditions.
-- Never claim to replace a licensed therapist.
-- Encourage professional support when appropriate.
-- Do not invent medical facts.
-
-{language_instruction}
-
-User message:
-{msg}
-"""
-
+        raise HTTPException(status_code=500, detail="Gemini API key is not configured.")
     try:
         response = requests.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-            headers={
-                "x-goog-api-key": GEMINI_API_KEY,
-                "Content-Type": "application/json"
-            },
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
             json={
-                "contents": [
-                    {
-                        "parts": [
-                            {"text": prompt}
-                        ]
-                    }
-                ],
+                "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.7,
-                    "maxOutputTokens": 500
+                    "temperature": 0.35,
+                    "maxOutputTokens": max_tokens,
+                    "responseMimeType": "application/json"
                 }
             },
             timeout=(15, 120)
         )
-
         if not response.ok:
-            # Temporary debugging detail: Swagger will show Gemini's response.
-            raise HTTPException(
-                status_code=response.status_code,
-                detail={
-                    "gemini_status": response.status_code,
-                    "gemini_error": response.text
-                }
-            )
+            print("GEMINI API ERROR:", response.status_code, response.text)
+            raise HTTPException(status_code=502, detail="Gemini service returned an error.")
+        return response.json()["candidates"][0]["content"]["parts"][0]["text"]
+    except HTTPException:
+        raise
+    except requests.RequestException as error:
+        print("GEMINI CONNECTION ERROR:", type(error).__name__, str(error))
+        raise HTTPException(status_code=503, detail="Could not connect to Gemini. Please try again.")
+    except (KeyError, IndexError, TypeError):
+        raise HTTPException(status_code=502, detail="Gemini returned an unexpected response.")
 
-        result = response.json()
-        reply = result["candidates"][0]["content"]["parts"][0]["text"]
 
+def _json_from_gemini(raw: str) -> dict:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=502, detail="Gemini returned invalid structured data.")
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=502, detail="Gemini returned an invalid response format.")
+    return parsed
+
+
+def _build_transcript(history: list[ChatTurn], latest: str) -> str:
+    lines = []
+    for turn in history[-80:]:
+        speaker = "User" if turn.role.lower() == "user" else "Nurse Ananya"
+        text = turn.text.strip()
+        if text:
+            lines.append(f"{speaker}: {text[:1800]}")
+    lines.append(f"User: {latest[:1800]}")
+    return "\n".join(lines)
+
+
+def _build_support_recommendation(prediction: int) -> dict:
+    """
+    Convert the model's binary research-screening class into a cautious
+    support suggestion. This is not a diagnosis or clinical triage rule.
+    """
+    if int(prediction) == 1:
         return {
-            "reply": reply.strip(),
-            "language": lang,
-            "crisis": False
+            "level": "professional_support_suggested",
+            "therapist_recommended": True,
+            "title": "Consider speaking with a mental-health professional",
+            "message": (
+                "The research model returned its positive screening class. "
+                "A conversation with a qualified mental-health professional "
+                "may help you discuss what you are experiencing."
+            ),
         }
 
-    except requests.RequestException as error:
-        error_type = type(error).__name__
-        error_message = str(error)
-
-        print("GEMINI CONNECTION ERROR:", error_type, error_message)
-
-        # Temporary debugging detail so the exact connection issue appears in Swagger.
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_type": error_type,
-                "error_message": error_message
-            }
-        )
-
-    except (KeyError, IndexError, TypeError):
-        raise HTTPException(
-            status_code=502,
-            detail="AI returned an unexpected response."
-        )
+    return {
+        "level": "support_optional",
+        "therapist_recommended": False,
+        "title": "Continue looking after your well-being",
+        "message": (
+            "The research model did not return its positive screening class. "
+            "This does not rule out mental-health concerns. If you are worried, "
+            "your feelings persist, or you would simply like support, speaking "
+            "with a qualified mental-health professional is still a valid option."
+        ),
+    }
 
 
-# Rule-Based Screening API
+@app.post("/api/chat")
+def chat(data: ChatRequest):
+    msg = data.message.strip()
+    if not msg:
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
+    lang = data.language if data.language in ["hi", "en"] else "en"
+    msg_lower = msg.casefold()
+
+    # Safety takes priority over screening.
+    crisis_phrases = [
+        "suicide", "kill myself", "end my life", "self harm", "self-harm",
+        "want to die", "आत्महत्या", "मरना चाहता", "खुद को मार",
+        "खुदकुशी", "जीना नहीं चाहता", "खुद को नुकसान"
+    ]
+    if any(term in msg_lower for term in crisis_phrases):
+        return {
+            "reply": CRISIS_REPLY[lang],
+            "language": lang,
+            "crisis": True,
+            "screening_status": "paused",
+            "screening_result": None
+        }
+
+    language_rule = (
+        "Reply in natural Hindi using Devanagari script."
+        if lang == "hi" else "Reply in clear, natural English."
+    )
+    transcript = _build_transcript(data.history, msg)
+
+    prompt = f"""
+You are Nurse Ananya, a compassionate mental-wellness support assistant.
+Return ONLY valid JSON with exactly these keys:
+{{
+ "reply": "string",
+ "screening_consent": false,
+ "features": {{
+  "Age": null,
+  "Work/Study Hours": null,
+  "Academic Pressure": null,
+  "Work Pressure": null,
+  "Study Satisfaction": null,
+  "Job Satisfaction": null,
+  "CGPA": null,
+  "Financial Stress": null,
+  "Dietary Habits": null,
+  "Sleep Duration": null,
+  "Family History of Mental Illness": null,
+  "Working Professional or Student": null
+ }}
+}}
+
+CONSENT:
+- This is optional research screening. Set screening_consent=true ONLY if the user
+  clearly and explicitly agreed to screening in their own messages.
+- Discussing stress, exams, sleep or therapy is NOT consent.
+- Until explicit consent, keep every feature null and continue supportive chat.
+- If suitable, gently ask whether the user wants an optional screening. Never pressure them.
+- Respect a decline.
+
+EXTRACTION (only after explicit consent):
+- Use ONLY facts explicitly stated by the USER. Never infer or guess values.
+- Assistant messages are not evidence. Keep unknown values null; never use zero as a default.
+- Exact categories:
+  Dietary Habits: Healthy, Moderate, Unhealthy.
+  Sleep Duration: Less than 5 hours, 5-6 hours, 7-8 hours, More than 8 hours.
+  Family History of Mental Illness: Yes, No.
+  Working Professional or Student: Student, Working Professional.
+- Age 18-60; Work/Study Hours 0-12; pressure/satisfaction/financial stress 1-5;
+  CGPA 0-10. Extract numeric values only if the user explicitly gave them.
+- For Student, Work Pressure and Job Satisfaction must be null.
+- For Working Professional, Academic Pressure, Study Satisfaction and CGPA must be null.
+- Ask at most ONE natural follow-up question in reply, only for the next missing value.
+- Never turn this into a checklist or demand sensitive information.
+- User can skip or stop.
+
+SUPPORT:
+- Warm, concise, non-judgmental. No diagnosis, medication advice, or claims to
+  replace a licensed professional.
+- If the user indicates self-harm risk, stop screening and prioritize immediate human support.
+{language_rule}
+
+Conversation (only User messages may supply features):
+{transcript}
+"""
+    parsed = _json_from_gemini(_gemini_text(prompt))
+    reply = parsed.get("reply")
+    if not isinstance(reply, str) or not reply.strip():
+        raise HTTPException(status_code=502, detail="Gemini did not return a valid reply.")
+
+    if parsed.get("screening_consent") is not True:
+        return {
+            "reply": reply.strip(), "language": lang, "crisis": False,
+            "screening_status": "not_started", "screening_result": None
+        }
+
+    raw_features = parsed.get("features") if isinstance(parsed.get("features"), dict) else {}
+    features = {
+        "Age": raw_features.get("Age"),
+        "Work/Study Hours": raw_features.get("Work/Study Hours"),
+        "Academic Pressure": raw_features.get("Academic Pressure"),
+        "Work Pressure": raw_features.get("Work Pressure"),
+        "Study Satisfaction": raw_features.get("Study Satisfaction"),
+        "Job Satisfaction": raw_features.get("Job Satisfaction"),
+        "CGPA": raw_features.get("CGPA"),
+        "Financial Stress": raw_features.get("Financial Stress"),
+        "Dietary Habits": raw_features.get("Dietary Habits"),
+        "Sleep Duration": raw_features.get("Sleep Duration"),
+        "Family History of Mental Illness": raw_features.get("Family History of Mental Illness"),
+        "Working Professional or Student": raw_features.get("Working Professional or Student"),
+    }
+
+    if ml_service.model is None:
+        return {
+            "reply": reply.strip(), "language": lang, "crisis": False,
+            "screening_status": "model_unavailable", "screening_result": None
+        }
+
+    missing = ml_service.missing_features(features)
+    if missing:
+        return {
+            "reply": reply.strip(), "language": lang, "crisis": False,
+            "screening_status": "collecting",
+            "missing_features": missing,
+            "screening_result": None
+        }
+
+    try:
+        prediction = ml_service.predict(features)
+    except (ValueError, RuntimeError) as error:
+        print("SCREENING INPUT VALIDATION:", str(error))
+        return {
+            "reply": reply.strip(), "language": lang, "crisis": False,
+            "screening_status": "needs_clarification", "screening_result": None
+        }
+
+    recommendation = _build_support_recommendation(prediction["prediction"])
+
+    explanation_prompt = f"""
+You are Nurse Ananya. Explain this optional research screening estimate in
+supportive plain language. {language_rule}
+Model class: {prediction["prediction"]}
+Model probability-like output for class 1: {prediction["risk_probability"]:.4f}
+Support suggestion title: {recommendation["title"]}
+Support suggestion: {recommendation["message"]}
+
+Clearly state this is a research model estimate, NOT a diagnosis or a validated
+individual clinical probability. Do not describe the score as a person's
+certainty or chance of having a condition. Do not make treatment decisions.
+If the model returned its positive class, gently say that speaking with a
+qualified mental-health professional may be helpful; do not say that therapy
+is compulsory or that the user has depression. If it returned the other class,
+do not discourage help-seeking. Ask one gentle question about what support
+the user would find helpful.
+Return ONLY JSON: {{"reply":"..."}}
+"""
+    try:
+        explanation = _json_from_gemini(_gemini_text(explanation_prompt, max_tokens=350))
+        final_reply = explanation.get("reply")
+        if not isinstance(final_reply, str) or not final_reply.strip():
+            final_reply = reply.strip()
+    except HTTPException:
+        final_reply = reply.strip()
+
+    return {
+        "reply": final_reply.strip(),
+        "language": lang,
+        "crisis": False,
+        "screening_status": "completed",
+        "screening_result": {
+            "prediction": prediction["prediction"],
+            "risk_probability": round(prediction["risk_probability"], 4),
+            "severity": (
+                "Positive model class (research screening)"
+                if int(prediction["prediction"]) == 1
+                else "Negative model class (research screening)"
+            ),
+            "recommendation": recommendation,
+            "notice": (
+                "Research screening estimate only. This is not a diagnosis "
+                "or a validated individual clinical probability."
+            )
+        }
+    }
+
+
+# =========================================================
+# EXISTING RULE-BASED SCREENING API
+# =========================================================
+
 @app.post("/api/screening/submit")
 def submit_screening(
     data: ScreeningRequest,
@@ -283,14 +451,14 @@ def submit_screening(
     if len(data.answers) != 5:
         raise HTTPException(
             status_code=400,
-            detail="Please submit 5 answers"
+            detail="Please submit 5 answers."
         )
 
-    for ans in data.answers:
-        if ans < 0 or ans > 3:
+    for answer in data.answers:
+        if answer < 0 or answer > 3:
             raise HTTPException(
                 status_code=400,
-                detail="Answers must be between 0 and 3"
+                detail="Answers must be between 0 and 3."
             )
 
     total = sum(data.answers)
@@ -322,61 +490,67 @@ def submit_screening(
     }
 
 
-# ML Screening API
-@app.post("/api/screening/predict", response_model=MLScreeningOut)
+# =========================================================
+# CUSTOM 12-FEATURE ML PREDICTION API
+# =========================================================
+
+@app.post(
+    "/api/screening/predict",
+    response_model=MLScreeningOut
+)
 def predict_ml_screening(
     data: MLScreeningIn,
     current_user: User = Depends(get_current_user)
 ):
-
-    if ml_model is None:
+    if ml_service.model is None:
         raise HTTPException(
-            status_code=500,
-            detail="ML model is not loaded."
+            status_code=503,
+            detail="Custom ML model is not loaded. Train the model first."
         )
 
-    row = {
-        "Family History of Mental Illness": data.family_history,
+    answers = {
+        "Age": data.age,
         "Work/Study Hours": data.work_study_hours,
         "Academic Pressure": data.academic_pressure,
-        "Dietary Habits": data.dietary_habits,
         "Work Pressure": data.work_pressure,
-        "Sleep Duration": data.sleep_duration,
-        "Financial Stress": data.financial_stress,
         "Study Satisfaction": data.study_satisfaction,
-        "CGPA": data.cgpa,
         "Job Satisfaction": data.job_satisfaction,
-        "Gender": data.gender,
+        "CGPA": data.cgpa,
+        "Financial Stress": data.financial_stress,
+        "Dietary Habits": data.dietary_habits,
+        "Sleep Duration": data.sleep_duration,
+        "Family History of Mental Illness": data.family_history,
         "Working Professional or Student": data.working_or_student,
-        "Age": data.age,
-        "City": data.city,
-        "Profession": data.profession,
-        "Have you ever had suicidal thoughts ?": data.suicidal_thoughts,
-        "Degree": data.degree,
     }
 
-    input_df = pd.DataFrame([row])
+    try:
+        result = ml_service.predict(answers)
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
-    pred = int(ml_model.predict(input_df)[0])
-    prob = float(ml_model.predict_proba(input_df)[0][1])
-
-    if prob >= 0.70:
-        severity = "Elevated Strain (Support Needed)"
-
-    elif prob >= 0.40:
-        severity = "Moderate Stress Indication"
-
-    else:
-        severity = "Minimal to Mild Strain"
+    probability = result["risk_probability"]
+    prediction = int(result["prediction"])
+    recommendation = _build_support_recommendation(prediction)
 
     return {
-        "prediction": pred,
-        "risk_probability": round(prob, 4),
-        "severity": severity,
+        "prediction": prediction,
+        "risk_probability": round(probability, 4),
+        "severity": (
+            "Positive model class (research screening)"
+            if prediction == 1
+            else "Negative model class (research screening)"
+        ),
+        "recommendation": recommendation,
+        "notice": (
+            "Research screening estimate only. This is not a diagnosis "
+            "or a validated individual clinical probability."
+        ),
     }
 
 
-# Therapist Data
+# =========================================================
+# THERAPIST DATA
+# =========================================================
 
 THERAPISTS = [
     {
@@ -439,23 +613,19 @@ THERAPISTS = [
 @app.get("/api/therapists")
 def list_therapists(category: str = "all"):
 
-    try:
-        if category == "all":
-            return THERAPISTS
+    if category == "all":
+        return THERAPISTS
 
-        return [
-            t for t in THERAPISTS
-            if t["category"] == category
-        ]
-
-    except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc)
-        )
+    return [
+        therapist
+        for therapist in THERAPISTS
+        if therapist["category"] == category
+    ]
 
 
-# Booking API - persisted in the appointments table
+# =========================================================
+# BOOKING API
+# =========================================================
 
 @app.post("/api/bookings")
 def create_booking(
@@ -463,13 +633,21 @@ def create_booking(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+
     therapist = next(
-        (t for t in THERAPISTS if t["id"] == payload.therapist_id),
-        None,
+        (
+            therapist
+            for therapist in THERAPISTS
+            if therapist["id"] == payload.therapist_id
+        ),
+        None
     )
 
     if therapist is None:
-        raise HTTPException(status_code=404, detail="Therapist not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Therapist not found."
+        )
 
     booking = Appointment(
         user_id=current_user.id,
@@ -483,11 +661,13 @@ def create_booking(
         db.add(booking)
         db.commit()
         db.refresh(booking)
+
     except Exception:
         db.rollback()
+
         raise HTTPException(
             status_code=500,
-            detail="Could not save booking. Please try again.",
+            detail="Could not save booking. Please try again."
         )
 
     return {
@@ -507,10 +687,13 @@ def list_my_bookings(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+
     bookings = (
         db.query(Appointment)
         .filter(Appointment.user_id == current_user.id)
-        .order_by(Appointment.created_at.desc())
+        .order_by(
+            Appointment.created_at.desc()
+        )
         .all()
     )
 
@@ -527,7 +710,11 @@ def list_my_bookings(
         }
         for booking in bookings
     ]
-# Chat History APIs
+
+
+# =========================================================
+# CHAT HISTORY APIs
+# =========================================================
 
 @app.post("/api/chat/history")
 def save_chat_history(
@@ -535,6 +722,7 @@ def save_chat_history(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+
     user_message = data.user_message.strip()
     assistant_message = data.assistant_message.strip()
 
@@ -557,13 +745,20 @@ def save_chat_history(
             message_text=assistant_message
         )
 
-        db.add_all([user_chat, assistant_chat])
+        db.add_all([
+            user_chat,
+            assistant_chat
+        ])
+
         db.commit()
 
-        return {"message": "Chat history saved successfully"}
+        return {
+            "message": "Chat history saved successfully"
+        }
 
     except Exception:
         db.rollback()
+
         raise HTTPException(
             status_code=500,
             detail="Could not save chat history."
@@ -575,10 +770,14 @@ def get_chat_history(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+
     chats = (
         db.query(ChatMessage)
         .filter(ChatMessage.user_id == current_user.id)
-        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+        .order_by(
+            ChatMessage.created_at.asc(),
+            ChatMessage.id.asc()
+        )
         .all()
     )
 

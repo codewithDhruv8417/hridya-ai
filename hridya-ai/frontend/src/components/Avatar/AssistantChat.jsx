@@ -69,6 +69,9 @@ export default function AssistantChat({
     }
   ]);
 
+  // Stores the latest completed screening result returned by the backend.
+  const [screeningResult, setScreeningResult] = useState(null);
+
   const handleLanguageChange = (newLang) => {
     setSelectedLanguage(newLang);
 
@@ -248,10 +251,21 @@ export default function AssistantChat({
     setAvatarState('thinking');
 
     api('/api/chat', 'POST', {
-      message: text,
-      language: selectedLanguage
-    })
+  message: text,
+  language: selectedLanguage,
+  history: messages.map((m) => ({
+    role: m.sender === 'assistant' ? 'assistant' : 'user',
+    text: m.text
+  }))
+})
       .then((data) => {
+        if (
+          data.screening_status === 'completed' &&
+          data.screening_result
+        ) {
+          setScreeningResult(data.screening_result);
+        }
+
         msgIdCounter.current += 1;
 
         setMessages(prev => [
@@ -465,6 +479,84 @@ export default function AssistantChat({
                   </div>
                 </div>
               ))}
+
+              {/* Completed screening result and support recommendation */}
+              {screeningResult && (
+                <div
+                  className="hridya-screening-result-card"
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    margin: '16px 8px',
+                    padding: '18px',
+                    border: '1px solid rgba(99, 102, 241, 0.28)',
+                    borderRadius: '16px',
+                    background: 'rgba(99, 102, 241, 0.08)',
+                    color: 'inherit'
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '9px',
+                      marginBottom: '10px'
+                    }}
+                  >
+                    <ShieldCheckIcon size={18} />
+                    <strong>
+                      Your wellness screening is complete
+                    </strong>
+                  </div>
+
+                  {screeningResult.recommendation?.therapist_recommended ? (
+                    <>
+                      <p style={{ margin: '0 0 10px', lineHeight: 1.55 }}>
+                        Consider speaking with a mental-health professional.
+                        A conversation with a qualified professional may help
+                        you explore what you are experiencing and the support
+                        available to you.
+                      </p>
+                    </>
+                  ) : (
+                    <p style={{ margin: '0 0 10px', lineHeight: 1.55 }}>
+                      Keep looking after your well-being. This screening result
+                      does not rule out mental-health concerns, and you can
+                      still speak with a professional whenever you feel it
+                      would be helpful.
+                    </p>
+                  )}
+
+                  {screeningResult.recommendation?.message && (
+                    <p style={{ margin: '0 0 10px', lineHeight: 1.55 }}>
+                      {screeningResult.recommendation.message}
+                    </p>
+                  )}
+
+                  <p
+                    style={{
+                      margin: '0 0 14px',
+                      fontSize: '0.82rem',
+                      lineHeight: 1.5,
+                      opacity: 0.82
+                    }}
+                  >
+                    This is a research screening estimate, not a clinical
+                    diagnosis. It cannot determine your mental-health status
+                    on its own.
+                  </p>
+
+                  <button
+                    type="button"
+                    className="btn-bridge-therapist"
+                    onClick={onNavigateToTherapists}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    <HeartPulseIcon size={14} />
+                    <span>Explore therapist support</span>
+                  </button>
+                </div>
+              )}
 
               {/* Typing Indicator */}
               {avatarState === 'thinking' && (
