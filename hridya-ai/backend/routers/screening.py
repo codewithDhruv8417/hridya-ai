@@ -1,3 +1,23 @@
+# ============================================================================
+# LEGACY / UNUSED ROUTER - DO NOT MOUNT THIS IN main.py
+# ============================================================================
+# main.py does not call app.include_router() for this file, so nothing here is
+# served. It is kept for reference only, because it contradicts the model that
+# is actually deployed:
+#
+#   * It expects 17 raw input columns (Gender, City, Profession, Degree,
+#     "Have you ever had suicidal thoughts ?", ...).
+#   * The deployed artifact ml/models/hridya_screening_model.joblib is a
+#     scikit-learn Pipeline whose feature_names_in_ are the 12 human-readable
+#     columns (Age, Work/Study Hours, Academic Pressure, ...).
+#   * It maps MODEL_PATH to parents[2] while ml_service.py uses parents[1], so
+#     one of the two paths is wrong depending on where it is imported from.
+#
+# The live, schema-checked implementation is ml_service.py + the
+# /api/screening/predict route in main.py. If you want this router back, delete
+# it and extend ml_service instead of maintaining two schemas.
+# ============================================================================
+
 from pathlib import Path
 import joblib
 import pandas as pd

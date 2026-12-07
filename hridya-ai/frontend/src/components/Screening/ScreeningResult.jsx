@@ -10,6 +10,10 @@ import {
 export default function ScreeningResult({
   totalScore,
   maxScore = 15,
+  // Triage decision from /api/screening/submit; the local thresholds below are
+  // only a fallback for when this component is used without a server result.
+  resultState: backendState,
+  riskLevel: backendRiskLevel,
   onRestart,
   onNavigateToAssistant,
   onNavigateToTherapists
@@ -34,6 +38,22 @@ export default function ScreeningResult({
     resultState = 'therapist';
     severityLabel = 'Moderate Stress Indication';
     severityBadgeClass = 'badge-warn';
+  }
+
+  // The server's triage decision wins when it is present.
+  const RISK_DISPLAY = {
+    minimal: { label: 'Minimal to Mild Strain', badge: 'badge-safe' },
+    moderate: { label: 'Moderate Stress Indication', badge: 'badge-warn' },
+    severe: { label: 'Elevated Strain (Support Needed)', badge: 'badge-urgent' }
+  };
+
+  if (['self-care', 'therapist', 'urgent'].includes(backendState)) {
+    resultState = backendState;
+  }
+
+  if (RISK_DISPLAY[backendRiskLevel]) {
+    severityLabel = RISK_DISPLAY[backendRiskLevel].label;
+    severityBadgeClass = RISK_DISPLAY[backendRiskLevel].badge;
   }
 
   return (

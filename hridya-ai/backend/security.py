@@ -1,5 +1,11 @@
+"""
+JWT helpers. SECRET_KEY, ALGORITHM and the token lifetime come from
+backend/.env, loaded by absolute path.
+"""
+
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
@@ -10,30 +16,39 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import User
 
-load_dotenv()
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 
-SECRET_KEY = os.getenv("SECRET_KEY")
-ALGORITHM = os.getenv("ALGORITHM", "HS256")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(
-    os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60")
-)
+SECRET_KEY = (os.getenv("SECRET_KEY") or "").strip()
+ALGORITHM = (os.getenv("ALGORITHM") or "").strip() or "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or 60)
 
-# HTTPBearer makes Swagger show an Authorize button where this
-# dependency is used. Paste the access_token value into that dialog.
+# HTTPBearer makes Swagger show an Authorize button where this is used.
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def create_access_token(data: dict):
-    if not SECRET_KEY:
-        raise RuntimeError("SECRET_KEY is not configured in the backend .env file")
+_MISSING_SECRET = (
+    "Server authentication is not configured: SECRET_KEY is empty in "
+    "backend/.env. Generate one with "
+    "python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+)
 
-    to_encode = data.copy()
+
+def ensure_secret_key() -> None:
+    """Called before anything writes data it would then fail to authenticate."""
+    if not SECRET_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_MISSING_SECRET,
+        )
+
+
+def create_access_token(data: dict) -> str:
+    ensure_secret_key()
+
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=ACCESS_TOKEN_EXPIRE_MINUTES
     )
-    to_encode.update({"exp": expire})
-
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode({**data, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
 
 
 def verify_access_token(token: str):
@@ -60,13 +75,9 @@ def get_current_user(
         raise credentials_exception
 
     payload = verify_access_token(credentials.credentials)
-    if payload is None:
-        raise credentials_exception
-
-    user_id = payload.get("sub")
     try:
-        user_id = int(user_id)
-    except (ValueError, TypeError):
+        user_id = int(payload["sub"])
+    except (TypeError, KeyError, ValueError):
         raise credentials_exception
 
     user = db.query(User).filter(User.id == user_id).first()

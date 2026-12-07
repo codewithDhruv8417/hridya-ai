@@ -141,6 +141,11 @@ export default function ScreeningFlow({
       <ScreeningResult
         totalScore={result.total_score}
         maxScore={result.max_score ?? questions.length * 3}
+        // Pass the server's own triage decision through instead of letting the
+        // result screen re-derive it from the raw score (the two threshold
+        // implementations had already drifted apart).
+        resultState={result.result_state}
+        riskLevel={result.risk_level}
         onRestart={handleRestart}
         onNavigateToAssistant={onNavigateToAssistant}
         onNavigateToTherapists={onNavigateToTherapists}

@@ -23,6 +23,10 @@ class Screening(Base):
     total_score = Column(Integer)
     wellness_score = Column(Integer)
     severity = Column(String)
+    # Columns added 2026-12-06, see database/migrations/.
+    max_score = Column(Integer, default=15)
+    risk_level = Column(String)
+    result_state = Column(String)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -56,4 +60,6 @@ class Appointment(Base):
     therapist_name = Column(String, nullable=False)
     slot = Column(String, nullable=False)
     share_screening = Column(Boolean, default=False)
+    # Column added 2026-12-06, see database/migrations/.
+    status = Column(String, default="confirmed", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)

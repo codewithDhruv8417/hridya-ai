@@ -1,7 +1,15 @@
 fastapi
-uvicorn
-sqlalchemy
+uvicorn[standard]
 pydantic
+
+sqlalchemy
+pymysql          # MySQL/TiDB driver used by database.py
+cryptography     # required by PyMySQL for MySQL 8 / TiDB auth
+
+python-dotenv    # .env loading
+python-jose[cryptography]   # JWT
+pwdlib[argon2,bcrypt]   # argon2 for new hashes, bcrypt for seeded rows
+requests         # Gemini REST calls
 
 joblib
 scikit-learn

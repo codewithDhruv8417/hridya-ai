@@ -99,6 +99,7 @@ export default function App() {
           <AssistantChat
             onNavigateToScreening={() => navigateToView('screening')}
             onNavigateToTherapists={() => navigateToView('therapists')}
+            onOpenAuth={handleOpenAuth}
           />
         )}
 

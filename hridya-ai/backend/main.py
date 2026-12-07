@@ -2,7 +2,10 @@
 import os
 import json
 import re
+from collections import deque
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 
 import requests
 from dotenv import load_dotenv
@@ -13,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from security import get_current_user
-from models import User, Appointment, ChatMessage
+from models import User, Appointment, ChatMessage, Screening
 from routers.auth import router as auth_router
 from ml_service import ml_service
 
@@ -26,7 +29,8 @@ ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = "gemini-3.5-flash-lite"
+# Overridable from backend/.env so the model can be changed without a code edit.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 # =========================================================
@@ -40,8 +44,17 @@ app = FastAPI(
 
 app.include_router(auth_router)
 
+# Deployed frontend origins, comma separated. Localhost always works via the
+# regex below, so CORS_ORIGINS is only needed once the UI is hosted.
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in (os.getenv("CORS_ORIGINS") or "").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
@@ -90,6 +103,9 @@ class MLScreeningOut(BaseModel):
     risk_probability: float
     severity: str
     recommendation: dict
+    # Without this field the response_model silently dropped the disclaimer
+    # that /api/screening/predict returns below.
+    notice: str | None = None
 
 
 class BookingRequest(BaseModel):
@@ -117,6 +133,9 @@ CRISIS_WORDS = [
     "आत्महत्या",
     "मरना चाहता",
     "खुद को मार",
+    "खुदकुशी",
+    "जीना नहीं चाहता",
+    "खुद को नुकसान",
 ]
 
 CRISIS_REPLY = {
@@ -156,9 +175,12 @@ def root():
 
 @app.get("/health")
 def health():
+    # Config flags so a broken deployment is obvious at a glance.
     return {
         "status": "ok",
-        "ml_model_loaded": ml_service.model is not None
+        "ml_model_loaded": ml_service.model is not None,
+        "gemini_api_key_set": bool(GEMINI_API_KEY),
+        "secret_key_set": bool(os.getenv("SECRET_KEY")),
     }
 
 
@@ -166,10 +188,49 @@ def health():
 # GEMINI CHAT API
 # =========================================================
 
+# Every chat turn costs Gemini quota, so each signed-in user gets a rolling
+# per-minute budget. State is per process: with several uvicorn workers each
+# worker keeps its own window, which is acceptable for credit protection (it
+# is not a billing-grade limiter).
+CHAT_RATE_LIMIT_PER_MINUTE = int(os.getenv("CHAT_RATE_LIMIT_PER_MINUTE") or 20)
+CHAT_WINDOW_SECONDS = 60
+
+_chat_hits: dict[int, deque] = {}
+_chat_lock = Lock()
+
+
+def _enforce_chat_rate_limit(user_id: int) -> None:
+    now = monotonic()
+
+    with _chat_lock:
+        hits = _chat_hits.setdefault(user_id, deque())
+
+        while hits and now - hits[0] > CHAT_WINDOW_SECONDS:
+            hits.popleft()
+
+        if len(hits) >= CHAT_RATE_LIMIT_PER_MINUTE:
+            retry_after = int(CHAT_WINDOW_SECONDS - (now - hits[0])) + 1
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"Too many messages ({CHAT_RATE_LIMIT_PER_MINUTE} per "
+                    f"minute). Please try again in {retry_after}s."
+                ),
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        hits.append(now)
+
 
 def _gemini_text(prompt: str, max_tokens: int = 850) -> str:
     if not GEMINI_API_KEY:
-        raise HTTPException(status_code=500, detail="Gemini API key is not configured.")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "GEMINI_API_KEY is empty in backend/.env, so the assistant "
+                "cannot answer. Add a key from https://aistudio.google.com/."
+            ),
+        )
     try:
         response = requests.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
@@ -253,7 +314,10 @@ def _build_support_recommendation(prediction: int) -> dict:
 
 
 @app.post("/api/chat")
-def chat(data: ChatRequest):
+def chat(
+    data: ChatRequest,
+    current_user: User = Depends(get_current_user),
+):
     msg = data.message.strip()
     if not msg:
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
@@ -261,13 +325,9 @@ def chat(data: ChatRequest):
     lang = data.language if data.language in ["hi", "en"] else "en"
     msg_lower = msg.casefold()
 
-    # Safety takes priority over screening.
-    crisis_phrases = [
-        "suicide", "kill myself", "end my life", "self harm", "self-harm",
-        "want to die", "आत्महत्या", "मरना चाहता", "खुद को मार",
-        "खुदकुशी", "जीना नहीं चाहता", "खुद को नुकसान"
-    ]
-    if any(term in msg_lower for term in crisis_phrases):
+    # Safety takes priority over screening. Crisis replies are local text and
+    # cost no Gemini quota, so they also bypass the rate limit.
+    if any(term in msg_lower for term in CRISIS_WORDS):
         return {
             "reply": CRISIS_REPLY[lang],
             "language": lang,
@@ -275,6 +335,9 @@ def chat(data: ChatRequest):
             "screening_status": "paused",
             "screening_result": None
         }
+
+    # Only signed-in users reach this point, and only up to the budget above.
+    _enforce_chat_rate_limit(current_user.id)
 
     language_rule = (
         "Reply in natural Hindi using Devanagari script."
@@ -445,6 +508,7 @@ Return ONLY JSON: {{"reply":"..."}}
 @app.post("/api/screening/submit")
 def submit_screening(
     data: ScreeningRequest,
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
@@ -480,6 +544,27 @@ def submit_screening(
     else:
         risk_level = "minimal"
         result_state = "self-care"
+
+    # Persist the result (columns from database/migrations/2026_12_06_*).
+    try:
+        db.add(
+            Screening(
+                user_id=current_user.id,
+                total_score=total,
+                max_score=max_score,
+                wellness_score=wellness,
+                severity=risk_level,
+                risk_level=risk_level,
+                result_state=result_state,
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save your screening result. Please try again.",
+        )
 
     return {
         "total_score": total,
@@ -649,6 +734,9 @@ def create_booking(
             detail="Therapist not found."
         )
 
+    if not (payload.slot or "").strip():
+        raise HTTPException(status_code=422, detail="Please choose a time slot.")
+
     booking = Appointment(
         user_id=current_user.id,
         therapist_id=therapist["id"],
@@ -677,7 +765,7 @@ def create_booking(
         "therapist_name": booking.therapist_name,
         "slot": booking.slot,
         "share_screening": booking.share_screening,
-        "status": "confirmed",
+        "status": booking.status,
         "created_at": booking.created_at,
     }
 
@@ -705,7 +793,7 @@ def list_my_bookings(
             "therapist_name": booking.therapist_name,
             "slot": booking.slot,
             "share_screening": booking.share_screening,
-            "status": "confirmed",
+            "status": booking.status,
             "created_at": booking.created_at,
         }
         for booking in bookings

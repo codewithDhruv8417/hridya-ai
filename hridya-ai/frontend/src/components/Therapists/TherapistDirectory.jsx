@@ -18,6 +18,47 @@ export default function TherapistDirectory({ currentUser, onOpenAuth }) {
   const [isLoadingBookings, setIsLoadingBookings] = useState(false);
   const [bookingHistoryError, setBookingHistoryError] = useState('');
 
+  // Loaded from GET /api/therapists; the local list is only a fallback.
+  const [therapistList, setTherapistList] = useState([]);
+  const [directoryError, setDirectoryError] = useState('');
+
+  const mapTherapist = (t) => ({
+    id: t.id,
+    name: t.name,
+    credentials: t.credentials || '',
+    roleTitle: t.role_title || '',
+    experience: t.experience || '',
+    rating: String(t.rating ?? '-'),
+    reviewCount: t.review_count ? `${t.review_count} sessions` : 'verified',
+    category: t.category,
+    languages: t.languages || [],
+    specialties: t.specialties || [],
+    formats: t.formats || ['Secure Video Call'],
+    fee: typeof t.fee === 'number' ? `₹${t.fee} / session` : t.fee,
+    studentOffer: t.student_offer || 'Consent-based intake summary',
+    initials: t.initials || 'TH',
+    nextSlot: t.next_slot || 'Contact for availability'
+  });
+
+  const loadTherapists = async () => {
+    setDirectoryError('');
+    try {
+      const data = await api('/api/therapists');
+      if (Array.isArray(data) && data.length > 0) {
+        setTherapistList(data.map(mapTherapist));
+      }
+    } catch (error) {
+      // Say the data is bundled rather than presenting it as live.
+      setDirectoryError(
+        `${error.message || 'Unable to load therapists.'} Showing the bundled list instead.`
+      );
+    }
+  };
+
+  useEffect(() => {
+    loadTherapists();
+  }, []);
+
   const loadMyBookings = async () => {
     if (!currentUser) {
       setMyBookings([]);
@@ -40,7 +81,7 @@ export default function TherapistDirectory({ currentUser, onOpenAuth }) {
     loadMyBookings();
   }, [currentUser]);
 
-  const therapists = [
+  const fallbackTherapists = [
     {
       id: 1,
       name: 'डॉ. अनन्या शर्मा (Dr. Ananya Sharma)',
@@ -94,6 +135,8 @@ export default function TherapistDirectory({ currentUser, onOpenAuth }) {
     }
   ];
 
+  const therapists = therapistList.length > 0 ? therapistList : fallbackTherapists;
+
   const filtered = activeFilter === 'all'
     ? therapists
     : therapists.filter(t => t.category === activeFilter);
@@ -135,6 +178,7 @@ export default function TherapistDirectory({ currentUser, onOpenAuth }) {
             Connect confidentially with accredited psychologists and counselors who understand 
             young adult challenges, academic burnout, and emotional well-being.
           </p>
+          {directoryError && <p role="alert">{directoryError}</p>}
         </div>
 
         {/* Logged-in user's saved booking history */}

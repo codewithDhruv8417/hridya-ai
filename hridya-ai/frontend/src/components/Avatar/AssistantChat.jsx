@@ -16,7 +16,8 @@ import { api } from '../../api';
 
 export default function AssistantChat({
   onNavigateToScreening,
-  onNavigateToTherapists
+  onNavigateToTherapists,
+  onOpenAuth
 }) {
   const [selectedLanguage, setSelectedLanguage] = useState('hi');
   const [avatarState, setAvatarState] = useState('idle');
@@ -32,6 +33,9 @@ export default function AssistantChat({
   const messagesContainerRef = useRef(null);
 
   const msgIdCounter = useRef(10);
+
+  // /api/chat only supports hi and en; the other greetings are UI-only.
+  const BACKEND_LANGUAGES = ['hi', 'en'];
 
   const languages = [
     { code: 'hi', label: 'हिन्दी (Hindi)', voiceLang: 'hi-IN' },
@@ -252,7 +256,7 @@ export default function AssistantChat({
 
     api('/api/chat', 'POST', {
   message: text,
-  language: selectedLanguage,
+  language: BACKEND_LANGUAGES.includes(selectedLanguage) ? selectedLanguage : 'en',
   history: messages.map((m) => ({
     role: m.sender === 'assistant' ? 'assistant' : 'user',
     text: m.text
@@ -284,8 +288,16 @@ export default function AssistantChat({
         setAvatarState('idle');
         speakResponse(data.reply);
       })
-      .catch(() => {
+      .catch((error) => {
         setAvatarState('idle');
+
+        // /api/chat now requires a signed-in user, so a missing or expired
+        // token should open the login dialog instead of blaming the server.
+        const message = error?.message || 'Backend se connect nahi ho paya.';
+
+        if (/token|unauthorized|sign in/i.test(message)) {
+          onOpenAuth?.('login-patient');
+        }
 
         msgIdCounter.current += 1;
 
@@ -294,7 +306,7 @@ export default function AssistantChat({
           {
             id: msgIdCounter.current,
             sender: 'assistant',
-            text: 'Backend se connect nahi ho paya. Pehle server start karein: uvicorn main:app --reload',
+            text: message,
             timestamp: 'Just now'
           }
         ]);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { 
   CloseIcon, 
   UserIcon, 
@@ -31,6 +31,14 @@ export default function AuthModal({ isOpen, onClose, initialView = 'choice', onL
 
   // Status message
   const [feedback, setFeedback] = useState(null);
+
+  // App keeps this modal mounted while closed, so re-sync the view on each
+  // open (e.g. 'login-patient' requested after a 401).
+  useEffect(() => {
+    if (!isOpen) return;
+    setCurrentView(initialView || 'choice');
+    setFeedback(null);
+  }, [isOpen, initialView]);
 
   if (!isOpen) return null;
 
@@ -81,16 +89,20 @@ export default function AuthModal({ isOpen, onClose, initialView = 'choice', onL
     }
     // Creating the new account in the backend
     try {
-      const user = await api('/auth/register', 'POST', {
+      // /auth/register returns a token, so signup leaves the user logged in.
+      const response = await api('/auth/register', 'POST', {
         name: fullName,
         mobile: mobileNumber,
         password,
         role,
         license_no: role === 'therapist' ? licenseNumber : null
       });
+
+      saveToken(response.access_token);
+
       setFeedback({ type: 'success', message: 'Account created successfully! Welcome to Hridaya.' });
       setTimeout(() => {
-        onLoginSuccess(user);
+        onLoginSuccess(response.user);
         onClose();
       }, 600);
     } catch (err) {
@@ -98,6 +110,7 @@ export default function AuthModal({ isOpen, onClose, initialView = 'choice', onL
     }
   };
 
+  // DEMO ONLY: no backend endpoint, no OTP is sent, no password changes.
   const handleForgotSubmit = (e) => {
     e.preventDefault();
     if (forgotStep === 1) {
